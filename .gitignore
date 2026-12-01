@@ -20,6 +20,9 @@ apps/*/.env*
 .expo/
 apps/mobile/.expo/
 apps/mobile/dist/
+# Generated native projects (Expo prebuild / CNG — source of truth is app.json)
+apps/mobile/android/
+apps/mobile/ios/
 apps/mobile/*.jks
 apps/mobile/*.p8
 apps/mobile/*.p12
