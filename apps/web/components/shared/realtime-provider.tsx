@@ -160,6 +160,22 @@ const BOARD_BY_LINK: { prefix: string; key: readonly unknown[] }[] = [
 ];
 
 const linkKey = (link: string | null) => (link ? link.split(/[?#]/)[0] : null);
+
+/**
+ * One key per chat conversation (`?thread=` or `?dm=`), never per message.
+ * The tab title counts people with unread messages, so ten rows from the same
+ * thread must read as `(1)`.
+ */
+const chatConversationKey = (link: string | null): string | null => {
+  if (!link || !link.startsWith("/chat?")) return null;
+  const params = new URLSearchParams(link.slice(link.indexOf("?") + 1));
+  const thread = params.get("thread");
+  if (thread) return `thread:${thread}`;
+  const dm = params.get("dm");
+  if (dm) return `dm:${dm}`;
+  return null;
+};
+
 type IncomingNotification = NotificationsRow & {
   type?: string | null;
   profile_id?: string;
@@ -209,6 +225,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [linkCounts, setLinkCounts] = useState<Map<string, number>>(new Map());
+  const [chatPeopleCount, setChatPeopleCount] = useState(0);
   const [latestNotices, setLatestNotices] = useState<BellItem[]>([]);
   const [latestUnread, setLatestUnread] = useState<BellItem[]>([]);
   const [connection, setConnection] = useState<RealtimeConnection>("connecting");
@@ -216,6 +233,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
   const uidRef = useRef<string | null>(null);
   const unreadIdsRef = useRef<Set<string>>(new Set());
+  /** Unread chat notice id → conversation key (thread/dm), for the tab title. */
+  const chatPeopleRef = useRef<Map<string, string>>(new Map());
   const seenEventIdsRef = useRef<Set<string>>(new Set());
   const wasConnectedRef = useRef(false);
   const hadDropRef = useRef(false);
@@ -316,13 +335,22 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   ) => {
     unreadIdsRef.current = new Set(rows.map((r) => r.id));
     const m = new Map<string, number>();
+    // Chat rows are one-per-message; the tab title reads people, so collapse
+    // them to distinct conversations (thread/dm) instead of row count.
+    const people = new Map<string, string>();
     for (const r of rows) {
       const key = linkKey(r.link);
       if (key) m.set(key, (m.get(key) ?? 0) + 1);
+      if (r.type === "chat") {
+        const conversation = chatConversationKey(r.link ?? null);
+        if (conversation) people.set(r.id, conversation);
+      }
     }
+    chatPeopleRef.current = people;
     setUnreadCount(counts.unread);
     setTotalCount(counts.total);
     setLinkCounts(m);
+    setChatPeopleCount(new Set(people.values()).size);
     setLatestNotices(recent.map(toBellItem));
     setLatestUnread(recentUnread.map(toBellItem));
   }, []);
@@ -348,6 +376,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const removeUnread = useCallback((id: string, link: string | null) => {
     if (!unreadIdsRef.current.has(id)) return;
     unreadIdsRef.current.delete(id);
+    if (chatPeopleRef.current.delete(id)) {
+      setChatPeopleCount(new Set(chatPeopleRef.current.values()).size);
+    }
     setUnreadCount((c) => Math.max(0, c - 1));
     bumpLink(link, -1);
     // Keep the row in the bell preview — it is read, not hidden.
@@ -403,13 +434,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     [latestNotices, removeUnread, qc, refreshUnread]
   );
 
-  // Facebook-style tab title — the signed-in user's unread message count.
-  // "Chekie Message (3)" while DMs/threads sit unread, plain "Chekie" else.
+  // Facebook-style tab title — the number of people with unread messages,
+  // not the number of messages. "Chekie Message (3)" means three unread
+  // conversations; further rows from the same thread keep it at (3).
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const chatUnread = linkCounts.get("/chat") ?? 0;
-    document.title = chatUnread > 0 ? `Chekie Message (${chatUnread})` : "Chekie";
-  }, [linkCounts]);
+    document.title =
+      chatPeopleCount > 0 ? `Chekie Message (${chatPeopleCount})` : "Chekie";
+  }, [chatPeopleCount]);
 
   useEffect(() => {
     let alive = true;
@@ -431,6 +463,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setUnreadCount(0);
       setTotalCount(0);
       setLinkCounts(new Map());
+      chatPeopleRef.current = new Map();
+      setChatPeopleCount(0);
       setLatestNotices([]);
       setLatestUnread([]);
       setLastSeenAt(null);
@@ -537,6 +571,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       if (seenEventIdsRef.current.size > 2000) seenEventIdsRef.current.clear();
       logEvent("REALTIME_EVENT_RECEIVED", { entityId: row.id, link: row.link ?? null, kind: "insert" });
       unreadIdsRef.current.add(row.id);
+      if (row.type === "chat") {
+        const conversation = chatConversationKey(row.link ?? null);
+        if (conversation && !chatPeopleRef.current.has(row.id)) {
+          chatPeopleRef.current.set(row.id, conversation);
+          setChatPeopleCount(new Set(chatPeopleRef.current.values()).size);
+        }
+      }
       setUnreadCount((c) => c + 1);
       setTotalCount((c) => c + 1);
       bumpLink(row.link ?? null, 1);

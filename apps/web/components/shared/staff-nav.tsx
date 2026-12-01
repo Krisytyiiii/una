@@ -131,7 +131,7 @@ export const BADGE_LABEL: Record<string, string> = {
   "/appointments": "appointment request",
   "/sessions": "upcoming session",
   "/referrals": "referral to triage",
-  "/chat": "unread message",
+  "/chat": "unread conversation",
   "/announcements": "unread announcement",
   "/feedback": "new feedback",
   "/security": "security update",

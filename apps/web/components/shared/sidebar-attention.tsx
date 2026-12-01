@@ -195,7 +195,7 @@ function AttentionCard({
           key: "chat",
           href: "/chat",
           icon: MessageSquare,
-          label: `${chat} unread message${chat === 1 ? "" : "s"}`,
+          label: `${chat} unread conversation${chat === 1 ? "" : "s"}`,
           detail: "Reply to students",
           tone: "normal",
         });
