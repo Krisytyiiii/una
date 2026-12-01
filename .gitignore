@@ -24,9 +24,12 @@ apps/mobile/*.jks
 apps/mobile/*.p8
 apps/mobile/*.p12
 
-# Sensitive local files — never commit real student records or Firebase keys
-apps/mobile/google-services.json
+# Sensitive local files — never commit real student records
 public/SF10-*.pdf
+
+# Stray root assets that no app serves (web uses apps/web/public)
+public/COIL_*.pptx
+public/emer.mp3
 
 # Supabase CLI
 supabase/.branches/

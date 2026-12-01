@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "410850219452",
+    "project_id": "chikie-72966",
+    "storage_bucket": "chikie-72966.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:410850219452:android:f2e4ebcaaa3fc57dd387b9",
+        "android_client_info": {
+          "package_name": "edu.ph.dorsu.chekie"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdwOT52ibwxgEfa9Wd18Y0aHMKXL7ikro"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
