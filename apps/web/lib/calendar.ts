@@ -97,5 +97,5 @@ export function formatTime(iso: string): string {
 
 export function formatLong(iso: string): string {
   const d = new Date(iso);
-  return `${d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · ${formatTime(iso)}`;
+  return `${d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} at ${formatTime(iso)}`;
 }

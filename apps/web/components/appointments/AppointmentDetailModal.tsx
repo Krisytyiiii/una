@@ -1,23 +1,25 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { CalendarDays, ClipboardCheck, FileText, MapPin, UserRound, Video, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, ClipboardCheck, FileText, MapPin, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import {
   clearAppointmentMeetingLink,
+  getAppointmentIdentity,
   meetingRemoveAllowed,
-  PSS10_BANDS,
   preSessionPss10State,
+  type SharedIdentity,
 } from "@dorsu/shared-services";
 import { Badge, Button } from "@/components/ui/primitives";
 import { formatLong, formatScheduleRange, formatWhen, hasSetSchedule, statusBadgeClass, statusLabel } from "./status";
 import type { Appt } from "./status";
+import { Pss10ScreeningCard } from "./pss10-screening-card";
 
 /**
- * Row detail modal — any row opens it; interactive cells stop propagation.
- * Extracted verbatim from page.tsx.
+ * Row detail drawer — any row opens it; interactive cells stop propagation.
+ * PSS-10 item answers are fetched here, per appointment, so the board query
+ * never carries clinical answers for every visible row.
  */
 export function AppointmentDetailModal({
   detail,
@@ -42,6 +44,38 @@ export function AppointmentDetailModal({
   onRemoved?: () => void;
 }) {
   const [removing, setRemoving] = useState(false);
+  const [identity, setIdentity] = useState<SharedIdentity | null>(null);
+  const detailId = detail?.id ?? null;
+
+  // Identity is only resolvable when the student turned the reveal toggle on
+  // for this booking (00096). The RPC re-checks that the caller is this
+  // session's counselor or the head, so the flag alone never leaks anything.
+  useEffect(() => {
+    setIdentity(null);
+    if (!detailId || !detail?.share_identity) return;
+    let alive = true;
+    void getAppointmentIdentity(createClient(), detailId)
+      .then((row) => {
+        if (alive) setIdentity(row);
+      })
+      .catch(() => {
+        if (alive) setIdentity(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [detailId, detail?.share_identity]);
+
+  // Escape closes the drawer — same affordance as the backdrop click.
+  useEffect(() => {
+    if (!detailId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detailId, onClose]);
+
   if (!detail) return null;
   const checkin = preSessionPss10State({
     required: detail.pss10_required,
@@ -49,18 +83,24 @@ export function AppointmentDetailModal({
     scheduledAt: detail.scheduled_at,
     submittedAt: detail.pss10_checkin_at ?? null,
   });
+  const awaitingConfirmation = detail.status === "pending" || detail.status === "assigned";
   const checkinCopy =
     checkin === "complete"
-      ? `Check-in complete${detail.pss10_checkin_at ? ` · ${formatWhen(detail.pss10_checkin_at)}` : ""}`
+      ? `Complete${detail.pss10_checkin_at ? ` on ${formatWhen(detail.pss10_checkin_at)}` : ""}`
       : checkin === "waived"
-        ? "Check-in waived by counselor"
+        ? "Waived by counselor"
         : checkin === "expired"
-          ? "Check-in expired — needs a fresh PSS-10"
+          ? "Expired. The student needs a fresh PSS-10"
           : checkin === "missing"
-            ? "No pre-session check-in yet"
+            ? awaitingConfirmation
+              // A pre-session check-in is only accepted on a confirmed
+              // session, so "no check-in yet" reads like a failure on a
+              // pending/assigned row. Say what actually unlocks it.
+              ? "Opens after the counselor confirms the session"
+              : "Not completed yet. The student can finish it in the app"
             : checkin === "not_due"
-               ? "Check-in opens 7 days before the session"
-               : null;
+              ? "Opens 7 days before the session"
+              : null;
 
   const handleRemoveLink = async () => {
     if (!canManageMeet || removing || !detail.meeting_url) return;
@@ -79,18 +119,23 @@ export function AppointmentDetailModal({
     }
   };
 
-  const bandLabel = (band: string | null | undefined) =>
-    band ? (PSS10_BANDS[band as keyof typeof PSS10_BANDS]?.label ?? band) : "—";
-
+  // Inset only from sm up: on phones the sheet stays edge-to-edge. The
+  // padding keeps the panel from touching the viewport top, so the header
+  // never reads as clipped by the overlay.
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex justify-end p-0 sm:p-3"
       role="dialog"
       aria-modal="true"
       aria-labelledby="appt-detail-title"
     >
-      <div aria-hidden className="absolute inset-0 bg-ink/40" onClick={onClose} />
-      <div className="no-scrollbar relative max-h-[90vh] w-full overflow-y-auto rounded-xl border border-ink/10 bg-white shadow-card sm:max-w-lg">
+      <div
+        aria-hidden
+        className="absolute inset-0 animate-in bg-ink/40 fade-in duration-200"
+        onClick={onClose}
+      />
+      {/* Right-side drawer: full width on phones, a fixed sheet from sm up. */}
+      <div className="no-scrollbar relative flex h-full w-full animate-in flex-col overflow-y-auto border-l border-ink/10 bg-white shadow-2xl slide-in-from-right duration-200 sm:max-w-lg sm:rounded-2xl sm:border">
         {/* Header */}
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-ink/10 bg-white px-6 pb-4 pt-5">
           <div className="min-w-0">
@@ -143,12 +188,13 @@ export function AppointmentDetailModal({
                 aria-hidden
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600 font-display text-sm font-bold text-white"
               >
-                {(detail.student_id ? (aliases.get(detail.student_id) ?? "S") : "W").trim().charAt(0).toUpperCase() || "S"}
+                {(identity?.full_name ?? (detail.student_id ? (aliases.get(detail.student_id) ?? "S") : "W")).trim().charAt(0).toUpperCase() || "S"}
               </span>
               <span className="min-w-0">
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-faint">Student</span>
                 <span className="block truncate text-sm font-bold text-ink">
-                  {detail.student_id ? (aliases.get(detail.student_id) ?? "Student") : "Walk-in"}
+                  {identity?.full_name ??
+                    (detail.student_id ? (aliases.get(detail.student_id) ?? "Student") : "Walk-in")}
                 </span>
               </span>
             </div>
@@ -168,15 +214,32 @@ export function AppointmentDetailModal({
             </div>
           </div>
 
-          {detail.student_id && (
-            <Link
-              href={`/students/${detail.student_id}`}
-              className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg border border-ink/10 bg-white px-3 text-xs font-bold text-ink-soft shadow-card transition hover:border-primary-300 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-            >
-              <UserRound className="h-3.5 w-3.5" aria-hidden />
-              Open student record
-            </Link>
-          )}
+          {/* Identity the student chose to share (00096) */}
+          {identity ? (
+            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                Identity shared by the student
+              </p>
+              <p className="mt-1 text-sm font-bold text-emerald-950">
+                {identity.full_name ?? "Name not on file"}
+              </p>
+              <dl className="mt-2 grid gap-x-4 gap-y-1 text-[12px] sm:grid-cols-2">
+                {[
+                  ["Student no.", identity.student_no],
+                  ["Email", identity.email],
+                  ["Program", identity.program],
+                  ["Year level", identity.year_level],
+                  ["College", identity.college],
+                  ["Contact no.", identity.contact_no],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex min-w-0 gap-1.5">
+                    <dt className="shrink-0 font-semibold text-emerald-700">{label}</dt>
+                    <dd className="truncate font-bold text-emerald-950">{value ?? "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
 
           {/* Mode */}
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-ink/10 bg-cream px-4 py-3 text-sm">
@@ -204,47 +267,22 @@ export function AppointmentDetailModal({
             )}
           </div>
 
-          {/* Pre-session check-in status — status/timestamp only, never answers. */}
+          {/* Pre-session check-in status — one line above the PSS-10 card. */}
           {checkinCopy && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-ink/10 bg-cream px-4 py-3 text-sm">
-              <ClipboardCheck className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-              <span className="font-bold text-ink">{checkinCopy}</span>
+            <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-ink/10 bg-cream px-4 py-3">
+              <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-faint">
+                  Pre-session check-in
+                </span>
+                <span className="mt-0.5 block text-sm font-bold text-ink">{checkinCopy}</span>
+              </span>
             </div>
           )}
 
-          {/* PSS-10 context for the assigned counselor — score + band only. */}
-          {(detail.pss10_booking_score != null || detail.pss10_checkin_score != null) && (
-            <div className="mt-3 rounded-lg border border-ink/10 p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">PSS-10 screening</p>
-              <div className="mt-1.5 space-y-1.5 text-sm">
-                {detail.pss10_booking_score != null && (
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                    <span className="text-ink-muted">
-                      At booking
-                      {detail.pss10_booking_at ? ` · ${formatWhen(detail.pss10_booking_at)}` : ""}
-                    </span>
-                    <span className="font-bold text-ink">
-                      {detail.pss10_booking_score}/40 · {bandLabel(detail.pss10_booking_band)}
-                    </span>
-                  </div>
-                )}
-                {detail.pss10_checkin_score != null && (
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                    <span className="text-ink-muted">
-                      Pre-session check-in
-                      {detail.pss10_checkin_at ? ` · ${formatWhen(detail.pss10_checkin_at)}` : ""}
-                    </span>
-                    <span className="font-bold text-ink">
-                      {detail.pss10_checkin_score}/40 · {bandLabel(detail.pss10_checkin_band)}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <p className="mt-2 text-[11px] font-medium leading-relaxed text-ink-faint">
-                Score and band only — item answers stay private. Visible to the assigned counselor and the guidance head.
-              </p>
-            </div>
-          )}
+          {/* PSS-10 context — booking screening and pre-session check-in,
+              switched with a pill filter. Shared with the sessions drawer. */}
+          <Pss10ScreeningCard appointmentId={detail.id} />
 
           {/* Concern */}
           <div className="mt-3 rounded-lg border border-ink/10 p-4">

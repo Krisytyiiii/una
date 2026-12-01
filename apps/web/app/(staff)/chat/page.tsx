@@ -14,16 +14,20 @@ import {
   type ChatThread,
 } from "@/lib/hooks/use-chat-board";
 import {
+  getThreadIdentity,
   getThreadWithMessages,
   markNotificationsRead,
   markStaffMessagesRead,
+  openThread as openChatThread,
   sendMessage,
   sendStaffMessage,
+  type SharedIdentity,
 } from "@dorsu/shared-services";
 import { Badge, Card } from "@/components/ui/primitives";
 import { initials } from "@/lib/format";
 import { logEvent } from "@/lib/log-event";
 import { patchBoard } from "@/lib/patch-board";
+import { useDeepLinkFocus } from "@/lib/hooks/use-deep-link-focus";
 import {
   NOTIFICATIONS_BOARD_KEY,
   type NotificationsBoardData,
@@ -91,6 +95,7 @@ export default function ChatPage() {
   const dms = board?.dms ?? EMPTY_DMS;
   const staffNames = board?.staffNames ?? EMPTY_MAP;
   const contacts = board?.contacts ?? [];
+  const students = board?.students ?? [];
   const loading = isLoading && !board;
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeDm, setActiveDm] = useState<string | null>(null);
@@ -108,6 +113,9 @@ export default function ChatPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  // Resolved identity for the open thread, only when the student opted in
+  // (00096). Cleared the moment the thread changes.
+  const [activeIdentity, setActiveIdentity] = useState<SharedIdentity | null>(null);
 
   const onMessagesScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -295,10 +303,14 @@ export default function ChatPage() {
 
   const openMessenger = () => {
     // Faculty + counselor pick a profile id directly; the head picks a
-    // counselor row that resolves to its profile below.
+    // prefixed student thread or counselor DM option.
     const first = isFaculty || isCounselor
       ? (contacts[0]?.profileId ?? "")
-      : ([...counselorNames.keys()][0] ?? "");
+      : students[0]
+        ? `student:${students[0].studentId}`
+        : ([...counselorNames.keys()][0]
+          ? `counselor:${[...counselorNames.keys()][0]}`
+          : "");
     setMsgCounselor((prev) => prev || first);
     setMsgOpen(true);
   };
@@ -306,9 +318,66 @@ export default function ChatPage() {
   const sendToCounselor = async () => {
     const body = msgBody.trim();
     if (!me || !msgCounselor || !body || msgBusy) return;
-    // Faculty + counselor compose is keyed by office profile id directly; the head
-    // compose picks a counselor row and resolves its profile.
-    const peerProfile = isFaculty || isCounselor ? msgCounselor : counselorProfiles.get(msgCounselor);
+
+    // Head outreach: "student:<students.id>" opens/reuses that student's
+    // private thread (00092) and sends there. Everything else is the staff DM
+    // flow below.
+    if (isOffice && msgCounselor.startsWith("student:")) {
+      const studentId = msgCounselor.slice("student:".length);
+      const student = students.find((s) => s.studentId === studentId);
+      if (!student) {
+        toast.error("Couldn't find that student.");
+        return;
+      }
+      setMsgBusy(true);
+      try {
+        const db = createClient();
+        const created = (await openChatThread(db, { studentId })) as ChatThread;
+        patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) =>
+          prev.threads.some((t) => t.id === created.id)
+            ? prev
+            : { ...prev, threads: [created, ...prev.threads] }
+        );
+        setMsgOpen(false);
+        setMsgBody("");
+        setActiveDm(null);
+        setActiveId(created.id);
+        setShowThreadMobile(true);
+        const sent = (await sendMessage(db, {
+          threadId: created.id,
+          senderProfileId: me,
+          body,
+          messageId: crypto.randomUUID(),
+        })) as Msg;
+        patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) => ({
+          ...prev,
+          previews: new Map(prev.previews).set(created.id, sent),
+        }));
+        // Content-free (AGENTS.md §9): the student's bell says a message
+        // arrived, never what it said.
+        void notifyStaff([student.profileId], {
+          type: "chat",
+          title: `New message from ${myName}`,
+          link: `/chat?thread=${created.id}`,
+          dedupeKey: `chat:${sent.id}:thread`,
+          tone: "info",
+        });
+      } catch (e) {
+        logEvent("CHAT_SEND_FAILED", {
+          role: role ?? "unknown",
+          detail: e instanceof Error ? e.message : "unknown",
+        });
+        toast.error("Couldn't start that conversation — please try again.");
+      } finally {
+        setMsgBusy(false);
+      }
+      return;
+    }
+
+    // Faculty + counselor compose is keyed by office profile id directly; the
+    // head compose picks a counselor row (prefixed) and resolves its profile.
+    const target = isOffice ? msgCounselor.replace(/^counselor:/, "") : msgCounselor;
+    const peerProfile = isFaculty || isCounselor ? target : counselorProfiles.get(target);
     if (!peerProfile) {
       toast.error("Couldn't find that counselor.");
       return;
@@ -346,7 +415,7 @@ export default function ChatPage() {
         type: "chat",
         title: `New message from ${myName}`,
         body: body.length > 140 ? `${body.slice(0, 140)}…` : body,
-        link: "/chat",
+        link: `/chat?dm=${me}`,
         ...(sent?.id ? { dedupeKey: `chat:${sent.id}:dm` } : {}),
         tone: "info",
       });
@@ -369,6 +438,16 @@ export default function ChatPage() {
     value: c.profileId,
     label: `${c.name} · ${c.role === "guidance_head" ? "Guidance Head" : c.role === "faculty" ? "Faculty" : "Counselor"}`,
   }));
+  // Head compose mixes both flows: "student:" opens/reuses a private student
+  // thread (00092), "counselor:" sends a staff DM. Prefixed so the handler and
+  // the modal never confuse a student row id with a counselor row id.
+  const headOptions = [
+    ...students.map((s) => ({ value: `student:${s.studentId}`, label: `${s.alias} · Student` })),
+    ...[...counselorNames.entries()].map(([id, name]) => ({
+      value: `counselor:${id}`,
+      label: `${name} · Counselor`,
+    })),
+  ];
 
   const dmGroups = useMemo(() => {
     const byPeer = new Map<string, Dm[]>();
@@ -460,9 +539,37 @@ export default function ChatPage() {
 
   const active = threads.find((t) => t.id === activeId) ?? null;
   const activeAlias = active ? (aliases.get(active.student_id)?.alias ?? "Student") : "";
-  const activeCounselor = active?.counselor_id ? (counselorNames.get(active.counselor_id) ?? "Counselor") : "Unassigned";
-  const iAmParticipant = !!active && role === "counselor" && active.counselor_id === ownCounselorId;
+  const activeDisplayName = activeIdentity?.full_name ?? activeAlias;
+  const activeCounselor = active?.counselor_id
+    ? (counselorNames.get(active.counselor_id) ?? "Counselor")
+    : "Guidance Office";
+  // The head is a participant on every student thread (00092) and may reply;
+  // a counselor only on threads assigned to them.
+  const iAmParticipant =
+    !!active &&
+    (role === "guidance_head" ||
+      (role === "counselor" && active.counselor_id === ownCounselorId));
   const activeDmName = activeDm ? (staffNames.get(activeDm) ?? "Staff") : "";
+
+  // Identity is per thread and per student choice: fetch it only for the open
+  // thread that currently has share_identity on. The RPC also re-checks that
+  // the caller is the thread's counselor or the head, so a stale or forged id
+  // simply returns nothing.
+  useEffect(() => {
+    setActiveIdentity(null);
+    if (!active?.share_identity) return;
+    let alive = true;
+    void getThreadIdentity(createClient(), active.id)
+      .then((identity) => {
+        if (alive) setActiveIdentity(identity);
+      })
+      .catch(() => {
+        if (alive) setActiveIdentity(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [active?.id, active?.share_identity]);
 
   const needsReply = (t: Thread): boolean => {
     if (t.status !== "open") return false;
@@ -506,6 +613,29 @@ export default function ChatPage() {
     }
   };
 
+  // QA 1.9: chat notices carry /chat?thread=<id> (student → counselor) or
+  // /chat?dm=<peer> (staff DM). Open that exact conversation once the board
+  // is loaded; the shared hook strips the param and says "no longer
+  // available" when the thread/DM is gone or outside this user's scope.
+  useDeepLinkFocus({
+    param: "thread",
+    ids: threads.map((t) => t.id),
+    ready: !!board,
+    onFound: openThread,
+  });
+  useDeepLinkFocus({
+    param: "dm",
+    ids: [
+      ...new Set(
+        dms
+          .flatMap((d) => [d.sender_profile_id, d.recipient_profile_id])
+          .filter((id): id is string => !!id && id !== me)
+      ),
+    ],
+    ready: !!board,
+    onFound: openDm,
+  });
+
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!me || !activeId || !draft.trim() || sending) return;
@@ -535,18 +665,16 @@ export default function ChatPage() {
         messageId: tempId,
       })) as Msg;
       setMessages((m) => m.map((x) => (x.id === tempId ? sent : x)));
+      // A student thread only has one other party: the student. (Counselors
+      // can only post to their own threads; the head to any student thread.)
       const thread = threads.find((t) => t.id === threadId);
-      const otherProfile = thread
-        ? thread.counselor_id === ownCounselorId
-          ? aliases.get(thread.student_id)?.profileId
-          : counselorProfiles.get(thread.counselor_id ?? "")
-        : null;
+      const otherProfile = thread ? aliases.get(thread.student_id)?.profileId : null;
       // Fire-and-forget: composer reset reflects the sent message, not delivery.
       void notifyStaff([otherProfile], {
         type: "chat",
         title: `New message from ${myName}`,
         body: body.length > 140 ? `${body.slice(0, 140)}…` : body,
-        link: "/chat",
+        link: `/chat?thread=${threadId}`,
         dedupeKey: `chat:${sent.id}:thread`,
         tone: "info",
       });
@@ -595,7 +723,7 @@ export default function ChatPage() {
         type: "chat",
         title: `New message from ${myName}`,
         body: body.length > 140 ? `${body.slice(0, 140)}…` : body,
-        link: "/chat",
+        link: `/chat?dm=${me}`,
         dedupeKey: `chat:${sent.id}:dm`,
         tone: "info",
       });
@@ -644,7 +772,7 @@ export default function ChatPage() {
                 {isFaculty
                   ? "Talk to the guidance office about your referrals — replies land right here."
                   : isOffice
-                    ? "Direct staff messages across the office. Student–counselor threads stay private to their participants."
+                    ? "Every student conversation in one place — read and reply to all of them, or message a counselor directly."
                     : "Reply to students on your threads and coordinate with faculty — everything updates live."}
               </p>
             </div>
@@ -719,7 +847,7 @@ export default function ChatPage() {
                 {isFaculty
                   ? "Select a conversation from the list to read and reply. Use + to message a counselor or the guidance head about your referrals."
                   : isOffice
-                    ? "Select a conversation from the list to read and reply. Use + to message a counselor directly."
+                    ? "Select a student conversation to read and reply. Use + to start a chat with any student or message a counselor directly."
                     : "Select a conversation from the list to read and reply. Use + to message faculty about their referrals. Threads open from student sessions — the amber dot marks ones waiting on a counselor."}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-1.5">
@@ -746,10 +874,10 @@ export default function ChatPage() {
                   <span
                     aria-hidden
                     className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br font-display text-sm font-bold text-white shadow-sm ${
-                      active.status === "open" ? avatarToneFor(activeAlias) : "from-slate-400 to-slate-500"
+                      active.status === "open" ? avatarToneFor(activeDisplayName) : "from-slate-400 to-slate-500"
                     }`}
                   >
-                    {initials(activeAlias)}
+                    {initials(activeDisplayName)}
                   </span>
                   <span
                     aria-hidden
@@ -759,16 +887,32 @@ export default function ChatPage() {
                   />
                 </span>
                 <div className="min-w-0 flex-1 leading-tight">
-                  <p className="truncate text-[15px] font-bold text-ink">{activeAlias}</p>
+                  <p className="truncate text-[15px] font-bold text-ink">{activeDisplayName}</p>
                   <p className="truncate text-xs font-medium text-ink-muted">
-                    {activeCounselor} · {active.status === "open" ? "Open thread" : "Closed thread"}
-                    {role === "guidance_head" && !iAmParticipant ? " · supervisory" : ""}
+                    {activeIdentity
+                      ? `${activeAlias} · identity shared`
+                      : `${activeCounselor} · ${active.status === "open" ? "Open thread" : "Closed thread"}`}
                   </p>
                 </div>
                 <Badge tone={active.status === "open" ? "success" : "info"}>
                   {active.status === "open" ? "Open" : "Closed"}
                 </Badge>
               </div>
+
+              {activeIdentity ? (
+                <div className="mx-3.5 mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[12px] sm:mx-4">
+                  <p className="font-bold text-emerald-900">Identity shared by this student</p>
+                  <p className="mt-0.5 text-emerald-800">
+                    {[activeIdentity.student_no, activeIdentity.program, activeIdentity.year_level]
+                      .filter(Boolean)
+                      .join(" · ") || "No student details on file"}
+                  </p>
+                  <p className="mt-0.5 text-emerald-700">
+                    {[activeIdentity.email, activeIdentity.contact_no].filter(Boolean).join(" · ") ||
+                      "No contact details on file"}
+                  </p>
+                </div>
+              ) : null}
 
               <MessageList
                 messages={messages}
@@ -778,8 +922,8 @@ export default function ChatPage() {
                 onScroll={onMessagesScroll}
                 onJump={jumpToLatest}
                 emptyText="No messages yet — say hello first."
-                peerLabel={activeAlias}
-                peerTone={avatarToneFor(activeAlias)}
+                peerLabel={activeDisplayName}
+                peerTone={avatarToneFor(activeDisplayName)}
                 topSlot={
                   hasMoreHistory ? (
                     <button
@@ -808,8 +952,8 @@ export default function ChatPage() {
                 <p className="flex items-start gap-2 border-t border-ink/10 bg-cream px-4 py-3 text-[12.5px] leading-relaxed text-ink-muted">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden />
                   <span>
-                    Supervisory view — replies come from the assigned counselor ({activeCounselor}), so this
-                    conversation is read-only for you.
+                    This conversation is read-only for you — only the student, the assigned counselor, and
+                    the guidance head can reply.
                   </span>
                 </p>
               )}
@@ -883,16 +1027,35 @@ export default function ChatPage() {
         counselorNames={counselorNames}
         openMenuKey={openMenuKey}
         onOpenMenuChange={setOpenMenuKey}
-        title={isFaculty ? "Message the office" : isCounselor ? "Message faculty" : undefined}
+        title={
+          isFaculty
+            ? "Message the office"
+            : isCounselor
+              ? "Message faculty"
+              : "New message"
+        }
         description={
           isFaculty
             ? "Ask about your referrals — a counselor or the head will reply here."
             : isCounselor
               ? "Coordinate with faculty about their referrals — replies land here."
+              : "Pick a student to start a private chat, or a counselor to send a staff message."
+        }
+        options={
+          isFaculty || isCounselor
+            ? contactOptions
+            : isOffice
+              ? headOptions
               : undefined
         }
-        options={isFaculty || isCounselor ? contactOptions : undefined}
-        pickerLabel={isFaculty ? "Choose who to message" : isCounselor ? "Choose faculty" : undefined}
+        pickerLabel={
+          isFaculty
+            ? "Choose who to message"
+            : isCounselor
+              ? "Choose faculty"
+              : "Choose a student or counselor"
+        }
+        searchable={isOffice}
       />
     </div>
   );

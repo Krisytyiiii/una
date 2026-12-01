@@ -13,6 +13,7 @@ import {
 import { Button, Card, Input } from "@/components/ui/primitives";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { FOCUS_RING } from "@/lib/hooks/use-focus-row";
 
 export type Feedback = {
   id: string;
@@ -62,6 +63,7 @@ export function FeedbackList({
   isCounselor,
   hasMore,
   onShowMore,
+  focusedId = null,
 }: {
   loading: boolean;
   visible: Feedback[];
@@ -79,6 +81,8 @@ export function FeedbackList({
   isCounselor: boolean;
   hasMore: boolean;
   onShowMore: () => void;
+  /** QA 1.9 deep-link target (#focus-<id>) — flash this row for ~3s. */
+  focusedId?: string | null;
 }) {
   const chips: { value: string; label: string; count: number }[] = [
     { value: "all", label: "All", count: counts.all },
@@ -171,7 +175,15 @@ export function FeedbackList({
             const ctx = contexts.get(f.appointment_id);
             const tone = ratingTone(f.rating);
             return (
-              <li key={f.id} className={cn("border-l-2 px-4 py-3 transition-colors hover:bg-cream/40 sm:px-5", tone.bar)}>
+              <li
+                key={f.id}
+                id={`focus-${f.id}`}
+                className={cn(
+                  "border-l-2 px-4 py-3 transition-colors hover:bg-cream/40 sm:px-5",
+                  tone.bar,
+                  focusedId === f.id && FOCUS_RING
+                )}
+              >
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   {stars(f.rating)}
                   <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold", tone.pill)}>

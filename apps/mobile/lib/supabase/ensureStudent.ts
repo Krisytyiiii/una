@@ -54,9 +54,10 @@ export async function ensureStudentRows(
     studentNo?: string;
     program?: string;
     yearLevel?: string;
-    /** Optional signup demographics (00079) — copied onto the student row. */
+    /** Signup demographics (00079) — copied onto the student row. */
     gender?: 'male' | 'female' | 'prefer_not_to_say';
     birthdate?: string;
+    contactNo?: string;
   },
 ): Promise<EnsureStudentOutcome> {
   const { data: profile, error: profileReadError } = await supabase
@@ -102,6 +103,7 @@ export async function ensureStudentRows(
         student_no: fields.studentNo,
         program: fields.program ?? null,
         year_level: fields.yearLevel ?? null,
+        contact_no: fields.contactNo ?? null,
         gender: fields.gender ?? null,
         birthdate: fields.birthdate ?? null,
         anonymous_alias: makeAlias(),

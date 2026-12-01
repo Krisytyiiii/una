@@ -122,13 +122,13 @@ The split is deliberate: **students = mobile, staff = web**. There is no student
 
 The web shell filters navigation through `rbac.ts` before rendering, so a counselor does not see `/users` and a faculty member does not see `/students`. The mobile app uses `theme.ts` as the single token source for colour, type, spacing, and radii; the web consumes `@dorsu/ui-tokens` through Tailwind. Both clients use sentence-case microcopy and the same brand palette, so the two surfaces feel like one product even though they run on different stacks.
 
-The interface also carries the safety language. The check-in screen says the result is private and only the counselor sees it. The booking screen explains the alias toggle in plain words. The emergency screen explains that access is logged and time-limited. Usability here is not only about fewer clicks; it is about making the privacy model understandable before the user needs it.
+The interface also carries the safety language. The check-in screen says the result is private and only the counselor sees it. The booking screen explains the reveal-my-identity toggle in plain words (off by default). The emergency screen explains that access is logged and time-limited. Usability here is not only about fewer clicks; it is about making the privacy model understandable before the user needs it.
 
 #### What to show a reviewer
 
 1. Open the mobile app to the onboarding carousel and tap through to Home.
 2. Point out the next-session card, the announcement, the mood self-check, and the quick actions.
-3. Book a session: concern -> mode -> day -> slot -> alias toggle -> Continue.
+3. Book a session: concern -> mode -> day -> slot -> reveal-identity toggle (off by default) -> Continue.
 4. Show the check-in screen and the sentence that says only the counselor sees the result.
 5. Switch to the web portal and sign in as a counselor. Show that the sidebar contains only counselor pages.
 6. Open `/about` and show that the staff handbook explains the same pipeline in plain language.
@@ -149,7 +149,7 @@ The student books on mobile `/book` and completes the PSS-10 on `/check-in`. The
 
 #### How it works
 
-Booking starts with real availability, not a free-text time. The student picks a concern, a mode (in person or online), a day within the next seven days, and a slot from `counselor_availability`. If they want to be known by an alias, they turn on **Book under my alias**. Submitting the PSS-10 creates the appointment as `pending` with an idempotency key, so a network retry does not duplicate the request.
+Booking starts with real availability, not a free-text time. The student picks a concern, a mode (in person or online), a day within the next seven days, and a slot from `counselor_availability`. **Reveal my identity to my counselor** is off by default; turning it on sets `appointments.share_identity = true` so only that session's counselor (and the head) can resolve the real name and contact details. Submitting the PSS-10 creates the appointment as `pending` with an idempotency key, so a network retry does not duplicate the request.
 
 The guidance head assigns a counselor, moving the row to `assigned`. The counselor confirms a final time inside their own availability, moving it to `confirmed`. For an online session, confirmation requires a `meet.google.com` link, either created through the Google API or pasted manually. The student is notified with the schedule and the link.
 
@@ -159,7 +159,7 @@ Two guards are worth explaining because they are database guarantees, not screen
 
 #### What to show a reviewer
 
-1. On mobile, book a session with the alias toggle on and answer the PSS-10.
+1. On mobile, book a session with the reveal-identity toggle off, then answer the PSS-10.
 2. Show the request as `pending` in the student's Sessions tab.
 3. On web as the head, open `/appointments` and assign the counselor.
 4. On web as the counselor, confirm the session inside availability and add a Meet link.
@@ -179,29 +179,30 @@ The "one note per session" rule is enforced in the app, not by a database constr
 
 #### Where to see it
 
-The student turns anonymity on during booking. Staff see the alias in `/appointments`, `/sessions`, `/students`, `/chat`, `/reports`, and `/feedback`. The real identity is revealed only on `/emergency`, and the review happens on `/security`. The audit trail is on `/security/events`.
+The student is alias-only by default. Staff see the alias in `/appointments`, `/sessions`, `/students`, `/chat`, `/reports`, and `/feedback`. The student can choose to reveal their real identity in two places: the booking form (**Reveal my identity to my counselor**, per appointment) and the open chat thread (**Reveal my identity in this chat**). In both cases only that session's assigned counselor and the guidance head can resolve the name and contact details. Outside those consented surfaces, identity is reachable only through break-glass on `/emergency`, and the review happens on `/security`. The audit trail is on `/security/events`.
 
 #### How it works
 
-`students.anonymous_alias` is the routine staff identifier. Migration `00069_identity_rls_hardening.sql` denies routine staff direct reads of student identity, so the protection is in Postgres, not only in the page. Faculty referrals use an exact student-number lookup rather than a browse-all directory, which prevents a teacher from enumerating the student body.
+`students.anonymous_alias` is the routine staff identifier. Migration `00069_identity_rls_hardening.sql` denies routine staff direct reads of student identity, so the protection is in Postgres, not only in the page. Migration `00096_identity_sharing.sql` adds the student-controlled `share_identity` flags on appointments and chat threads (both default `false`) plus `SECURITY DEFINER` resolvers that re-check both the flag and the caller's relationship to that exact row. Faculty referrals use an exact student-number lookup rather than a browse-all directory, which prevents a teacher from enumerating the student body.
 
-When a counselor genuinely needs a real identity in an emergency, they open `/emergency`, choose the alias, and write a justification of at least **20 characters**. That creates a `break_glass_logs` row with `expires_at = now() + 30 minutes`. A counselor's reveal waits for the guidance head to review the grant. The head can reveal without a separate review because the head is the reviewer. The reveal route checks the active grant, the review state, the **caseload** (`isStudentOnCounselorCaseload`), and the expiry. Every log, review, and reveal writes an audit row.
+When a counselor genuinely needs a real identity in an emergency, they open `/emergency`, choose the alias, and write a justification of at least **20 characters**. That creates a `break_glass_logs` row with `expires_at = now() + 30 minutes`. A counselor's reveal waits for the guidance head to review the grant. The head can reveal without a separate review because the head is the reviewer. The reveal route checks the active grant, the review state, the **caseload** (`isStudentOnCounselorCaseload`), and the expiry. Every log, review, and reveal writes an audit row. A successful reveal also retires the alias (`rotate_student_alias`, `00095`), so the identity that was just seen cannot be recognised again from future alias-level records.
 
-This is the right sentence for the defense: **"Alias by default; identity only through logged break-glass."**
+This is the right sentence for the defense: **"Alias by default; identity only through the student's own reveal, or logged break-glass."**
 
 #### What to show a reviewer
 
 1. Book or inspect an appointment and show the alias in the staff view.
-2. Search `/students` and show that the directory is alias-based.
-3. Open `/emergency`, pick the alias, and type a justification shorter than 20 characters. Show that it is rejected.
-4. Type a valid justification and log the grant. Show the 30-minute expiry.
-5. Open `/security` as the head and review the grant.
-6. Return to `/emergency` and reveal the identity.
-7. Open `/security/events` and show the audit row that records who, when, and why.
+2. Toggle **Reveal my identity** on the mobile booking form or in chat, and show that only the counterpart counselor/head now sees the full name and contact details.
+3. Search `/students` and show that the directory is alias-based.
+4. Open `/emergency`, pick the alias, and type a justification shorter than 20 characters. Show that it is rejected.
+5. Type a valid justification and log the grant. Show the 30-minute expiry.
+6. Open `/security` as the head and review the grant.
+7. Return to `/emergency` and reveal the identity; point out that the alias rotates afterwards.
+8. Open `/security/events` and show the audit row that records who, when, and why.
 
 #### Honest limit
 
-The alias-to-identity mapping exists in the same database, so service-role code and database administrators can correlate records. There is no alias rotation and no alias history table. Note bodies, chat messages, and PSS-10 answers are not field-level encrypted. What the system guarantees is narrower and more honest: **a normal staff browser session cannot see identity without an audited, time-limited, reviewed action.** Do not claim anonymity in the mathematical sense.
+The alias-to-identity mapping exists in the same database, so service-role code and database administrators can correlate records. There is one global alias per student and no alias history table; a break-glass reveal rotates it (`00095`), but historical rows keep the alias that was true when they were written. Note bodies, chat messages, and PSS-10 answers are not field-level encrypted. What the system guarantees is narrower and more honest: **a normal staff browser session cannot see identity without the student's consent or an audited, time-limited, reviewed action.** Do not claim anonymity in the mathematical sense.
 
 ---
 
@@ -474,7 +475,7 @@ Run this against staging, not production data. Each step deliberately touches a 
 | Minute | Do this | Shows | Say this while it loads |
 |---:|---|---|---|
 | 0:00 | Open the mobile app and sign in as a student. | 1 | "Students are mobile-only; staff use the web portal." |
-| 0:45 | Book a session with **Anonymous** on, then answer the PSS-10. | 2, 3 | "The alias is what staff see; identity is not in routine reads." |
+| 0:45 | Book a session with **Reveal my identity** off, then answer the PSS-10. | 2, 3 | "The alias is what staff see by default; the student chooses whether to share." |
 | 2:00 | On web as the head, open **Appointments** and assign the request. | 2 | "Assignment is a head action; the student and counselor are notified." |
 | 2:45 | As the counselor, **Confirm** the session and add a Meet link. | 2, 8 | "Online confirmation requires a real meet.google.com URL." |
 | 3:45 | Return to mobile **Sessions**. | 2 | "The student sees the counselor, time, and join link; reschedule is allowed until 24 hours before." |
@@ -483,7 +484,7 @@ Run this against staging, not production data. Each step deliberately touches a 
 | 6:15 | Web **Reports** -> switch cohort grouping -> show data quality -> export. | 5 | "Cells under five are suppressed before display and export." |
 | 7:15 | Web **Refer a student** as faculty -> head assigns -> counselor confirms. | 10 | "Confirmation mints a real session through source_referral_id; it does not duplicate the referral." |
 | 8:15 | Web **Announcements** -> publish to students -> show it on mobile Home. | 7 | "This is announcement management; there is no RSVP or event calendar." |
-| 9:00 | Web **Security** -> show a logged break-glass access -> review -> reveal. | 3, 9 | "Alias by default; identity only through logged break-glass." |
+| 9:00 | Web **Security** -> show a logged break-glass access -> review -> reveal. | 3, 9 | "Alias by default; identity only through a student reveal or logged break-glass; a reveal also rotates the alias." |
 | 9:40 | Send a chat message both ways. | 6 | "Realtime patches the thread; the payload carries IDs, not message text." |
 | 10:00 | Show the green CI run. | 11 | "Automated tests and a performance harness exist; usability and penetration testing do not." |
 
@@ -501,10 +502,10 @@ Use this when a reviewer asks "where is that?"
 |---:|---|---|---|---|
 | 1 | Mobile Home, `/book`, `/check-in`; web shell, `/about` | UI only; `rbac.ts` shapes navigation | `profiles`, `students` (read) | Usability protocol; no results yet |
 | 2 | Mobile `/book`, `/check-in`, Sessions; web `/appointments`, `/sessions` | `bookAppointment`, `submitPss10`, `assignAppointment`, `confirmAppointment`, `completeAppointment`, `cancelAppointment`, `markAppointmentNoShow`, `rescheduleAppointment`, `submitFeedback` | `appointments`, `pss10_assessments`, `counselor_availability`, `feedback`; `no_counselor_overlap` | `booking-service.test.ts`, `mutations.test.ts`, `mutations-pss10.test.ts`, `pre-session-pss10.test.ts` |
-| 3 | Mobile `/book`; web `/appointments`, `/sessions`, `/students`, `/chat`, `/reports`, `/emergency`, `/security` | `breakGlassAccess`, `isStudentOnCounselorCaseload`, reveal/review route handlers | `students.anonymous_alias`, `appointments.is_anonymous`, `break_glass_logs`, `audit_logs` | RLS tests; anonymity threat model; migration `00069` |
+| 3 | Mobile `/book`, `/chat`; web `/appointments`, `/sessions`, `/students`, `/chat`, `/reports`, `/emergency`, `/security` | `breakGlassAccess`, `isStudentOnCounselorCaseload`, reveal/review route handlers, `setAppointmentIdentityShared`, `setThreadIdentityShared`, `getAppointmentIdentity`, `getThreadIdentity` | `students.anonymous_alias`, `appointments.share_identity`, `chat_threads.share_identity`, `break_glass_logs`, `audit_logs` | RLS tests; anonymity threat model; migrations `00069`, `00095`, `00096` |
 | 4 | Web `/dashboard`, `/appointments`, `/sessions`, `/availability`, `/students`, `/students/[id]` | `listAppointmentPage`, `completeAppointment`, `syncFollowUpSession`, note routes | `appointments`, `session_notes`, `session_note_attachments`, `counselor_availability` | `mutations.test.ts`; note-route tests; RLS note privacy |
 | 5 | Web `/reports` | `getDailySummary`, `getStressOverview`, `suppressCohorts`; head RPCs | `analytics_daily_summary`, `report_digests`, `head_*` RPCs | `suppression.test.ts`; migrations `00061`, `00071`; Excel builders |
-| 6 | Mobile `/chat`; web `/chat` | `messageableCounselors`, `listThreads`, `openThread`, `sendMessage`, `listStaffMessages` | `chat_threads`, `chat_messages`, `staff_messages`, `notifications` | Chat-service tests; realtime provider; RLS |
+| 6 | Mobile `/chat`; web `/chat` | `messageableCounselors`, `listThreads`, `openThread`, `sendMessage`, `listStaffMessages`, `setThreadIdentityShared`, `getThreadIdentity` | `chat_threads` (`share_identity`), `chat_messages`, `staff_messages`, `notifications` | Chat-service tests; realtime provider; RLS; migration `00096` |
 | 7 | Web `/announcements`; mobile Home | Announcement page actions; notification service | `announcements`, `notifications`, `announcement-images` bucket | Migration `00025`; scope note |
 | 8 | Web `/appointments`, session detail, referral confirm | `meeting.ts` (`isMeetUrl`), `clearAppointmentMeetingLink` | `appointments.meeting_url`, `meeting_provider` | `meeting.test.ts`; migration `00034` |
 | 9 | Web `/emergency`, `/security`, `/security/events` | `breakGlassAccess`, `isStudentOnCounselorCaseload`, `reviewBreakGlass` | `break_glass_logs`, `audit_logs` | RLS tests; migrations `00027`, `00069`; break-glass service tests |
@@ -521,6 +522,7 @@ Use this when a reviewer asks "where is that?"
 | `00021` + `00046` | Idempotency key and notification dedupe | 2, 6 |
 | `00025_announcement_images.sql` | Public-read, head-write image bucket | 7 |
 | `00027` + `00069` | Break-glass log and identity RLS hardening | 3, 9 |
+| `00095` + `00096` | Alias rotation on reveal; per-booking/thread identity sharing | 3, 9 |
 | `00029_appointments_assigned_rejected.sql` | Appointment status check | 2 |
 | `00033_referral_assigned_confirmed_rejected.sql` | Referral status check | 10 |
 | `00039` + `00040` | Concern type and paper-form fields | 10 |

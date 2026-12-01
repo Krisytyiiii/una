@@ -52,49 +52,22 @@ import {
   APPOINTMENTS_BOARD_STALE_MS,
   fetchAppointmentsBoard,
 } from "@/lib/hooks/use-appointments-board";
-import { filterNavGroups, useNavCounts, type NavProfile, type StaffNavGroup } from "./staff-nav";
-import { useSidebarCounts, type SidebarCounts } from "@/lib/hooks/use-sidebar-counts";
+import {
+  filterNavGroups,
+  useNavCounts,
+  pickCount,
+  isUrgentCount,
+  BADGE_LABEL,
+  type NavProfile,
+  type StaffNavGroup,
+} from "./staff-nav";
+import { useSidebarCounts } from "@/lib/hooks/use-sidebar-counts";
 import { BranchedMenu, type BranchedMenuItem } from "./branched-menu";
 import { LINK_ICONS } from "./nav-icons";
 import { useRoutePending } from "./route-pending";
+import { SidebarAttention } from "./sidebar-attention";
 
 export type SidebarProfile = NavProfile;
-
-/** Spoken label for the count so it names the queue, not just "3 new". */
-const BADGE_LABEL: Record<string, string> = {
-  "/appointments": "appointment request",
-  "/referrals": "referral to triage",
-  "/chat": "unread message",
-  "/announcements": "unread announcement",
-  "/feedback": "new feedback",
-  "/security": "security update",
-};
-
-/**
- * Prefer the derived (source-of-truth) counters. While the RPC is still
- * loading/failed, fall back to the notification feed so no badge flickers.
- */
-function pickCount(href: string, derived: SidebarCounts | undefined, feed: Map<string, number>): number {
-  if (derived) {
-    switch (href) {
-      case "/appointments":
-        return derived.appointment_requests;
-      case "/referrals":
-        return derived.referrals_to_triage;
-      case "/chat":
-        return derived.chat_unread;
-      case "/announcements":
-        return derived.announcements_unread;
-      case "/feedback":
-        return derived.feedback_unread;
-      case "/security":
-        return derived.security_unread;
-      default:
-        return 0;
-    }
-  }
-  return feed.get(href) ?? 0;
-}
 
 /**
  * Grouped navigation links — shadcn blocks sidebar language: uppercase
@@ -113,11 +86,11 @@ export function SidebarNavGroups({
   const pathname = usePathname();
   const counts = useNavCounts();
   const { data: derivedCounts } = useSidebarCounts();
-  // For the Guidance Head, "Manage" lives in the profile dropdown (StaffNav)
-  // instead of the rail, keeping the sidebar focused on daily queues.
+  // Counselors and the Guidance Head keep "Manage" in the profile dropdown
+  // (StaffNav) instead of the rail, keeping the sidebar focused on daily queues.
   const visible = useMemo(() => {
     const filtered = filterNavGroups(groups, role);
-    return role === "guidance_head"
+    return role === "guidance_head" || role === "counselor"
       ? filtered.filter((g) => g.label !== "Manage")
       : filtered;
   }, [groups, role]);
@@ -340,16 +313,32 @@ export function SidebarNavGroups({
           const Icon = LINK_ICONS[l.href] ?? BookOpen;
           const count = pickCount(l.href, derivedCounts, counts);
           const countLabel = BADGE_LABEL[l.href];
+          // Heads also see the subset still waiting for any counselor. It is
+          // a second, muted pill so it never hides the main queue number.
+          const unassigned =
+            l.href === "/appointments" ? derivedCounts?.unassigned_requests ?? 0 : 0;
+          const spoken = [
+            count && countLabel
+              ? `${count} ${countLabel}${count === 1 ? "" : "s"}`
+              : null,
+            unassigned ? `${unassigned} unassigned` : null,
+          ]
+            .filter(Boolean)
+            .join(", ");
           return {
             value: l.href,
             label: l.label,
             icon: <Icon className="h-4 w-4" aria-hidden />,
             badge: count,
-            title: l.desc ?? l.label,
-            ariaLabel:
-              count && countLabel
-                ? `${l.label}, ${count} ${countLabel}${count === 1 ? "" : "s"}`
-                : undefined,
+            badgeTone: isUrgentCount(l.href, derivedCounts) ? "urgent" : "neutral",
+            // One visual badge per row. The unassigned subset stays in the
+            // accessible name (and the row title) instead of a second pill, so
+            // Appointments never shows two numbers side by side.
+            title:
+              unassigned && l.href === "/appointments"
+                ? `${l.desc ?? l.label} · ${unassigned} unassigned`
+                : l.desc ?? l.label,
+            ariaLabel: spoken ? `${l.label}, ${spoken}` : undefined,
           };
         }),
       })),
@@ -372,25 +361,27 @@ export function SidebarNavGroups({
   );
 
   return (
-    <BranchedMenu
-      className="branched-menu--brand"
-      ariaLabel="Workspace"
-      items={items}
-      activeValue={activeHref}
-      defaultOpen={defaultOpen}
-      width={216}
-      rowHeight={34}
-      indent={34}
-      trunk={12}
-      radius={9}
-      lineWidth={1.5}
-      fontSize={13}
-      color="#1E3A5F"
-      accentColor="#2563EB"
-      lineColor="rgba(30,58,95,0.16)"
-      onSelect={handleSelect}
-      onHover={prefetchFor}
-    />
+    <>
+      <BranchedMenu
+        className="branched-menu--brand"
+        ariaLabel="Workspace"
+        items={items}
+        activeValue={activeHref}
+        defaultOpen={defaultOpen}
+        width={216}
+        rowHeight={34}
+        indent={34}
+        trunk={12}
+        radius={9}
+        lineWidth={1.5}
+        fontSize={13}
+        color="#1E3A5F"
+        accentColor="#2563EB"
+        lineColor="rgba(30,58,95,0.16)"
+        onSelect={handleSelect}
+        onHover={prefetchFor}
+      />
+    </>
   );
 }
 
@@ -427,6 +418,9 @@ export function StaffSidebar({
       <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-4">
         <SidebarNavGroups groups={groups} role={role} />
       </div>
+      {/* Pinned above the rail footer: the next thing this role should act
+          on, so the bottom of the sidebar isn't dead space. */}
+      <SidebarAttention role={role} />
     </aside>
   );
 }

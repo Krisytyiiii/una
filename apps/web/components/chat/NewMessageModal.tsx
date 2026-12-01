@@ -1,6 +1,7 @@
 "use client";
 
-import { MessageSquarePlus, Send, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { MessageSquarePlus, Search, Send, X } from "lucide-react";
 import { Button, Textarea } from "@/components/ui/primitives";
 import { Dropdown } from "@/components/shared/dropdown";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ export function NewMessageModal({
   description = "Opens a direct conversation shown right in this list.",
   options,
   pickerLabel = "Choose counselor",
+  searchable = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -46,10 +48,23 @@ export function NewMessageModal({
   /** Explicit recipient options (value = profile id). Defaults to the counselor directory. */
   options?: { value: string; label: string }[];
   pickerLabel?: string;
+  /** Filter the option list (needed when the head picks among all students). */
+  searchable?: boolean;
 }) {
+  const [q, setQ] = useState("");
+  // The modal unmounts its contents when closed; clear the filter for the
+  // next open so a stale query never hides the recipient list.
+  useEffect(() => {
+    if (!open) setQ("");
+  }, [open]);
   if (!open) return null;
-  const recipientOptions =
+  const allOptions =
     options ?? [...counselorNames.entries()].map(([id, name]) => ({ value: id, label: name }));
+  const needle = q.trim().toLowerCase();
+  const recipientOptions =
+    searchable && needle
+      ? allOptions.filter((o) => o.label.toLowerCase().includes(needle))
+      : allOptions;
   const count = body.trim().length;
   const canSend = !!counselor && count > 0 && !busy;
 
@@ -91,6 +106,21 @@ export function NewMessageModal({
             <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-ink-faint">
               Recipient
             </p>
+            {searchable && (
+              <div className="relative mb-2">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint"
+                />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search students or counselors"
+                  aria-label="Search recipients"
+                  className="h-8 w-full rounded border border-ink/15 bg-white pl-8 pr-3 text-sm font-medium text-ink placeholder:text-ink-faint focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200"
+                />
+              </div>
+            )}
             <Dropdown
               menuKey="msg-counselor"
               openMenuKey={openMenuKey}

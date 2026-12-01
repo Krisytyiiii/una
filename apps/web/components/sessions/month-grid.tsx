@@ -134,7 +134,7 @@ export function MonthGrid({
                              overdue ? "bg-accent-600" : "bg-current opacity-70"
                            )}
                          />
-                         <span className="truncate">{formatTime(s.scheduled_at)} · {alias}</span>
+                         <span className="truncate">{formatTime(s.scheduled_at)}, {alias}</span>
                          {overdue && (
                            <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-accent-700" aria-hidden />
                          )}

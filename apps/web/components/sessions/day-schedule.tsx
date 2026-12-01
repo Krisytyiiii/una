@@ -54,7 +54,7 @@ export function DaySchedule({
                 </span>
                 <span className="block truncate text-xs text-ink-muted">
                   {s.mode === "online" ? "Online" : "In person"}
-                  {role === "guidance_head" && s.counselor_id ? ` · ${counselorNames.get(s.counselor_id) ?? "Counselor"}` : ""}
+                  {role === "guidance_head" && s.counselor_id ? ` (${counselorNames.get(s.counselor_id) ?? "Counselor"})` : ""}
                 </span>
               </span>
               <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold", STATUS_PILL[s.status] ?? "bg-ink/10 text-ink-muted")}>

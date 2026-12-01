@@ -2,8 +2,11 @@
 
 import { Check, Clock, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
+import { BreakGlassProof } from "@/components/security/BreakGlassProof";
+import type { BreakGlassAttachment } from "@/lib/hooks/use-break-glass-attachments";
 import { formatWhen, initials, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { FOCUS_RING } from "@/lib/hooks/use-focus-row";
 
 export type GlassLog = {
   id: string;
@@ -30,6 +33,8 @@ export function EventRow({
   reviewerName,
   busy,
   variant,
+  highlighted = false,
+  attachments,
   onMarkReviewed,
 }: {
   log: GlassLog;
@@ -38,6 +43,10 @@ export function EventRow({
   reviewerName: string | undefined;
   busy: boolean;
   variant: "preview" | "full";
+  /** QA 1.9 deep-link target — flash this row for ~3s. */
+  highlighted?: boolean;
+  /** 00091 proof-of-need images (already RLS-scoped to uploader/head). */
+  attachments?: BreakGlassAttachment[];
   onMarkReviewed: (log: GlassLog) => void;
 }) {
   const compact = variant === "preview";
@@ -45,11 +54,13 @@ export function EventRow({
 
   return (
     <li
+      id={`focus-${log.id}`}
       className={cn(
         "relative border-l-2 pl-3 transition-colors sm:pl-4",
         reviewed ? "border-l-primary-400" : "border-l-red-400",
         compact ? "py-2.5 first:pt-0 last:pb-0" : "py-3.5 first:pt-0 last:pb-0",
-        !compact && "hover:bg-cream/30"
+        !compact && "hover:bg-cream/30",
+        highlighted && FOCUS_RING
       )}
     >
       <div className="flex items-start gap-2.5">
@@ -100,6 +111,7 @@ export function EventRow({
           >
             {log.justification}
           </p>
+          {attachments && attachments.length > 0 && <BreakGlassProof attachments={attachments} />}
           {reviewed && (
             <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-ink-faint">
               <Check className="h-3 w-3 text-primary-500" aria-hidden />

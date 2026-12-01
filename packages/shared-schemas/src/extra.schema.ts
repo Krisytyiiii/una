@@ -35,6 +35,24 @@ export const breakGlassSchema = z.object({
 });
 export type BreakGlassInput = z.infer<typeof breakGlassSchema>;
 
+/**
+ * Break-glass proof-of-need attachments (00091). JPG/PNG only, one per row,
+ * registered after the file lands in the private `break-glass-attachments`
+ * bucket. Immutable once written: no update/delete route or policy exists.
+ */
+export const BREAK_GLASS_ATTACHMENT_MIME_TYPES = ["image/jpeg", "image/png"] as const;
+export const MAX_BREAK_GLASS_ATTACHMENTS = 5;
+export const MAX_BREAK_GLASS_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+export const breakGlassAttachmentSchema = z.object({
+  logId: z.string().uuid(),
+  storagePath: z.string().min(1).max(500),
+  mimeType: z.enum(BREAK_GLASS_ATTACHMENT_MIME_TYPES),
+  sizeBytes: z.number().int().positive().max(MAX_BREAK_GLASS_ATTACHMENT_BYTES),
+});
+export type BreakGlassAttachmentInput = z.infer<typeof breakGlassAttachmentSchema>;
+
+
 /** Shared announcement validation (guidance head). */
 export const announcementSchema = z.object({
   title: z.string().min(4).max(200),

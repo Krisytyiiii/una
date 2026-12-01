@@ -45,6 +45,7 @@ import { TAB_BAR_BASE } from '@/components/TabBar';
 import { LumiFigure } from '@/components/mascot/Lumi';
 import { getSupabase } from '@/lib/supabase/client';
 import { loadCounselorDirectory } from '@/lib/counselors';
+import { isActiveBooking } from '@/lib/active-booking';
 import type { AppointmentRow } from '@dorsu/shared-types';
 import { listStudentAppointments } from '@dorsu/shared-services';
 import { useNotificationCount } from '@/lib/notifications-context';
@@ -116,6 +117,8 @@ export default function Home() {
   const [firstName, setFirstName] = useState('Student');
   const [greeting, setGreeting] = useState(() => greetingForHour(new Date().getHours()));
   const [next, setNext] = useState<AppointmentRow | null>(null);
+  // Any live booking (even one whose time has passed) blocks a second one.
+  const [hasActiveBooking, setHasActiveBooking] = useState(false);
   const { unread, refresh: refreshUnread } = useNotificationCount();
   const [counselorNames, setCounselorNames] = useState<Record<string, string>>({});
   const [counselorSpecialties, setCounselorSpecialties] = useState<Record<string, string>>({});
@@ -163,6 +166,7 @@ export default function Home() {
           supabase,
           student.id,
         )) as AppointmentRow[];
+        setHasActiveBooking(rows.some(isActiveBooking));
         const upcoming = rows
           .filter(
             (a) =>
@@ -385,6 +389,27 @@ export default function Home() {
                 </Text>
               ) : null}
             </PressableScale>
+          ) : hasActiveBooking ? (
+            <Card style={styles.emptyCard}>
+              <View style={styles.emptyRow}>
+                <View style={styles.emptyMascot}>
+                  <LumiFigure look={4} feel="calm" size={54} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.cardTitle}>You already have an active session</Text>
+                  <Text style={styles.cardSub}>
+                    Please complete or cancel it before booking another.
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.mt}>
+                <Button
+                  label="View my sessions"
+                  variant="outline"
+                  onPress={() => router.push('/(tabs)/sessions')}
+                />
+              </View>
+            </Card>
           ) : (
             <Card style={styles.emptyCard}>
               <View style={styles.emptyRow}>
@@ -408,7 +433,9 @@ export default function Home() {
           </View>
 
           <View style={styles.grid}>
-            {quick.map(({ id, title, sub, Icon, href }) => (
+            {quick
+              .filter((q) => !(hasActiveBooking && q.id === 'book'))
+              .map(({ id, title, sub, Icon, href }) => (
               <PressableScale
                 key={id}
                 onPress={() => router.push(href)}

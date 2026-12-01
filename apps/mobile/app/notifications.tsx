@@ -7,6 +7,7 @@ import Bell from 'lucide-react-native/icons/bell';
 import { listNotifications, markNotificationRead } from '@dorsu/shared-services';
 import { getSupabase } from '@/lib/supabase/client';
 import { useNotificationCount } from '@/lib/notifications-context';
+import { notificationDestination } from '@/lib/notification-links';
 import { colors, fontFamily, fontSize, radius, spacing } from '@/theme';
 
 type Notice = {
@@ -35,11 +36,7 @@ function safeBody(n: Notice): string | null {
 }
 
 function destinationFor(link: string | null): string | null {
-  if (!link) return null;
-  if (link.startsWith('/chat')) return '/chat';
-  if (link.startsWith('/appointments')) return '/(tabs)/sessions';
-  if (link.startsWith('/announcements')) return '/(tabs)/home';
-  return null;
+  return notificationDestination(link);
 }
 
 export default function Notifications() {

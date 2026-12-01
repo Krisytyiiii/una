@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { ChekieMark } from "@/components/Logo";
 import { StaffNav, type StaffNavGroup } from "./staff-nav";
 import { SidebarNavGroups, StaffSidebar, StaffSidebarSkeleton, type SidebarProfile } from "./staff-sidebar";
+import { SidebarAttention } from "./sidebar-attention";
 import { StaffShellBody } from "./staff-shell-body";
 import { ShellRoleProvider } from "./shell-role";
 import { PendingRouteSkeleton } from "./pending-route-skeleton";
@@ -120,6 +121,7 @@ export function StaffShell({
             <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-4">
               <SidebarNavGroups groups={resolved} role={role} onNavigate={() => setMenuOpen(false)} />
             </div>
+            <SidebarAttention role={role} onNavigate={() => setMenuOpen(false)} />
           </div>
         </div>
       )}

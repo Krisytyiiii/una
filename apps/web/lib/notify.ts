@@ -1,3 +1,4 @@
+import type { NotificationPayload } from "@dorsu/shared-types";
 import { logEvent } from "./log-event";
 import { fetchWithTimeout } from "./fetch-timeout";
 
@@ -21,7 +22,16 @@ export type NotifyTone = "success" | "info" | "error";
  */
 export async function notifyStaff(
   to: (string | null | undefined)[],
-  input: { type: NotifyType; title: string; body?: string; link?: string; dedupeKey?: string; tone?: NotifyTone }
+  input: {
+    type: NotifyType;
+    title: string;
+    body?: string;
+    link?: string;
+    dedupeKey?: string;
+    tone?: NotifyTone;
+    /** Structured detail: alias and timestamps only, never prose (00082). */
+    payload?: NotificationPayload;
+  }
 ): Promise<void> {
   try {
     const targets = [...new Set(to.filter((id): id is string => !!id))];

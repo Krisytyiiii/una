@@ -85,6 +85,8 @@ export type ProfileRow = {
   // Added by hand (00076) - approved self-signups fill in staff details before
   // entering the workspace.
   profile_completed: boolean;
+  // Added by hand (00085) - QA 1.8 soft notification sound (default on).
+  notification_sound_enabled: boolean;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -162,6 +164,12 @@ export type AppointmentRow = {
   /** When Chekie created the Calendar/Meet event (00072). */
   meeting_created_at: string | null;
   is_anonymous: boolean;
+  /**
+   * Student opted to show their real identity to this session's counselor
+   * (and the head) — 00096. Default false = alias only; the toggle lives in
+   * the mobile booking flow.
+   */
+  share_identity: boolean;
   pss10_id: string | null;
   /** Session needs a linked PSS-10 within 7 days before start (00068). */
   pss10_required: boolean;
@@ -269,6 +277,11 @@ export type ChatThreadRow = {
   counselor_id: string | null;
   appointment_id: string | null;
   status: ChatThreadStatus;
+  /**
+   * Student opted to show their real identity in this thread (00096).
+   * Default false = alias only; toggled from the mobile chat banner.
+   */
+  share_identity: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -309,6 +322,19 @@ export type AcademicOptionRow = {
   updated_at: string;
 };
 
+/**
+ * Structured, non-clinical notification detail (00082 / QA 1.2).
+ * The database constraint rejects every other key, so a concern, referral
+ * reason, note text, PSS-10 score or chat body cannot be stored here.
+ */
+export type NotificationPayload = {
+  alias?: string;
+  from?: string;
+  to?: string;
+  when?: string;
+  urgent?: boolean;
+};
+
 export type NotificationRow = {
   id: string;
   profile_id: string;
@@ -318,6 +344,7 @@ export type NotificationRow = {
   link: string | null;
   is_read: boolean;
   created_at: string;
+  payload: NotificationPayload | null;
   // Added by hand (00021 dedupe_key, 00044 tone) — db:types regen will keep
   // these once run against the migrated project.
   dedupe_key: string | null;
@@ -391,6 +418,18 @@ export type BreakGlassLogRow = {
   expires_at: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  revealed_at: string | null;
+};
+
+/** 00091: proof-of-need image attached to a break-glass event — append-only. */
+export type BreakGlassAttachmentRow = {
+  id: string;
+  break_glass_id: string;
+  uploader_profile_id: string;
+  storage_path: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
 };
 
 export type AuditLogRow = {
@@ -438,6 +477,7 @@ export interface Database {
       referrals: { Row: ReferralRow; Insert: Partial<ReferralRow>; Update: Partial<ReferralRow>; Relationships: [] };
       referral_actions: { Row: ReferralActionRow; Insert: Partial<ReferralActionRow>; Update: Partial<ReferralActionRow>; Relationships: [] };
       break_glass_logs: { Row: BreakGlassLogRow; Insert: Partial<BreakGlassLogRow>; Update: Partial<BreakGlassLogRow>; Relationships: [] };
+      break_glass_attachments: { Row: BreakGlassAttachmentRow; Insert: Partial<BreakGlassAttachmentRow>; Update: Partial<BreakGlassAttachmentRow>; Relationships: [] };
       audit_logs: { Row: AuditLogRow; Insert: Partial<AuditLogRow>; Update: Partial<AuditLogRow>; Relationships: [] };
       report_digests: { Row: ReportDigestRow; Insert: Partial<ReportDigestRow>; Update: Partial<ReportDigestRow>; Relationships: [] };
     };
@@ -449,6 +489,19 @@ export interface Database {
       counselor_directory: {
         Args: Record<string, never>;
         Returns: { counselor_id: string; display_name: string; profile_role: string }[];
+      };
+      // Added by hand (00092) — every contact a student may message: active
+      // counselors (counselor_id set) plus the active guidance head(s)
+      // (counselor_id null = Guidance Office thread).
+      chat_directory: {
+        Args: Record<string, never>;
+        Returns: {
+          counselor_id: string | null;
+          profile_id: string;
+          display_name: string;
+          profile_role: string;
+          specialization: string | null;
+        }[];
       };
       // Added by hand (00061) — db:types regen will keep it.
       head_appointment_daily_counts: {
@@ -480,12 +533,19 @@ export interface Database {
         }[];
       };
       // Added by hand (00063) — per-user sidebar counters, RLS-scoped.
+      // 00081 added the urgency/calendar counters; 00089 added the
+      // counselor's own emergency-access window.
       sidebar_counts: {
         Args: Record<string, never>;
         Returns: {
           appointment_requests: number;
           unassigned_requests: number;
+          sessions_upcoming: number;
           referrals_to_triage: number;
+          referrals_escalated: number;
+          emergency_unresolved: number;
+          emergency_active: number;
+          emergency_awaiting_review: number;
           chat_unread: number;
           announcements_unread: number;
           feedback_unread: number;
@@ -521,6 +581,59 @@ export interface Database {
       get_student_aliases: {
         Args: { ids: string[] };
         Returns: { id: string; anonymous_alias: string | null; profile_id: string }[];
+      };
+      // Added by hand (00095) — called by the break-glass reveal route after a
+      // successful reveal. Service-role only; returns the new alias (or null
+      // when the student no longer exists).
+      rotate_student_alias: {
+        Args: { p_student_id: string };
+        Returns: string | null;
+      };
+      // Added by hand (00096) — student-side identity sharing toggles.
+      set_appointment_identity_shared: {
+        Args: { p_appointment_id: string; p_shared: boolean };
+        Returns: boolean;
+      };
+      set_thread_identity_shared: {
+        Args: { p_thread_id: string; p_shared: boolean };
+        Returns: boolean;
+      };
+      // Added by hand (00097) — Expo push device registration. Security
+      // definer; a token left by another account on the same phone is moved to
+      // the caller instead of blocking the insert.
+      register_device_token: {
+        Args: { p_token: string; p_platform: string; p_label?: string | null };
+        Returns: undefined;
+      };
+      unregister_device_token: {
+        Args: { p_token: string };
+        Returns: undefined;
+      };
+      // Added by hand (00096) — counterpart resolvers: one row only when the
+      // student shared AND the caller is the assigned counselor (or head).
+      get_appointment_identity: {
+        Args: { p_appointment_id: string };
+        Returns: {
+          full_name: string | null;
+          email: string | null;
+          student_no: string | null;
+          program: string | null;
+          year_level: string | null;
+          college: string | null;
+          contact_no: string | null;
+        }[];
+      };
+      get_thread_identity: {
+        Args: { p_thread_id: string };
+        Returns: {
+          full_name: string | null;
+          email: string | null;
+          student_no: string | null;
+          program: string | null;
+          year_level: string | null;
+          college: string | null;
+          contact_no: string | null;
+        }[];
       };
       lookup_student_for_referral: {
         Args: { p_student_no: string };

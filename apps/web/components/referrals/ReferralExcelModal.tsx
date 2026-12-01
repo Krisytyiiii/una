@@ -374,7 +374,7 @@ export function ReferralExcelModal({
         classificationOther: classificationOther.trim() || undefined,
         referringFacultyId: facultyId,
       })) as { id?: string } | null;
-      toast.success("Referral sent — the guidance head was notified to assign a counselor.");
+      toast.success("Referral sent — the student and the guidance head were notified.");
       // Instant list update: prepend the created row (with its alias) so the
       // history shows it with the toast — onSubmitted refetch reconciles after.
       if (created?.id) {

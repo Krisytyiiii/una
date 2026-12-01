@@ -30,6 +30,7 @@ import { SessionCard } from '@/components/sessions/SessionCard';
 import { SessionSkeleton } from '@/components/sessions/SessionSkeleton';
 import { SessionTabs, type SessionTab } from '@/components/sessions/SessionTabs';
 import { countdownLabel, dayParts } from '@/lib/session-format';
+import { isActiveBooking } from '@/lib/active-booking';
 import { TAB_BAR_BASE } from '@/components/TabBar';
 
 type Tab = SessionTab;
@@ -203,6 +204,8 @@ export default function Sessions() {
   }, [rows]);
 
   const completedCount = (rows ?? []).filter((r) => r.status === 'completed').length;
+  // Any live booking (even one whose time has passed) blocks a second one.
+  const hasActiveBooking = (rows ?? []).some(isActiveBooking);
   const list = tab === 'Upcoming' ? upcoming : tab === 'Past' ? past : canceled;
   const tabCounts: Record<Tab, number> = {
     Upcoming: upcoming.length,
@@ -222,7 +225,9 @@ export default function Sessions() {
     ? 'Loading your sessions…'
     : nextUp
       ? `Next session ${countdownLabel(nextUp.scheduled_at).toLowerCase()} · ${dayParts(nextUp.scheduled_at).time}`
-      : 'Nothing scheduled — book whenever you are ready.';
+      : hasActiveBooking
+        ? 'Active session in progress — open it to complete or cancel.'
+        : 'Nothing scheduled — book whenever you are ready.';
 
   // Shared details/cancel/reschedule sheets: closing the details first keeps a
   // single modal on screen at a time.
@@ -312,16 +317,22 @@ export default function Sessions() {
                 <Text style={styles.heroTitle}>My sessions</Text>
               </View>
 
-              <PressableScale
-                onPress={() => router.push('/book')}
-                scaleTo={0.95}
-                accessibilityRole="button"
-                accessibilityLabel="Book a new session"
-                style={styles.bookBtn}
-              >
-                <Plus size={14} color={colors.ink} strokeWidth={2.6} />
-                <Text style={styles.bookText}>Book new</Text>
-              </PressableScale>
+              {hasActiveBooking ? (
+                <View style={styles.activePill}>
+                  <Text style={styles.activePillText}>Active session</Text>
+                </View>
+              ) : (
+                <PressableScale
+                  onPress={() => router.push('/book')}
+                  scaleTo={0.95}
+                  accessibilityRole="button"
+                  accessibilityLabel="Book a new session"
+                  style={styles.bookBtn}
+                >
+                  <Plus size={14} color={colors.ink} strokeWidth={2.6} />
+                  <Text style={styles.bookText}>Book new</Text>
+                </PressableScale>
+              )}
             </View>
 
             <Text style={styles.heroSub}>{heroSub}</Text>
@@ -400,7 +411,14 @@ export default function Sessions() {
                 <Text style={styles.emptySub}>{emptyCopy.body}</Text>
                 {tab !== 'Canceled' ? (
                   <View style={styles.emptyAction}>
-                    <Button label="Book a session" onPress={() => router.push('/book')} />
+                    {hasActiveBooking ? (
+                      <Text style={styles.emptySub}>
+                        You already have an active session. Please complete or cancel it before
+                        booking another.
+                      </Text>
+                    ) : (
+                      <Button label="Book a session" onPress={() => router.push('/book')} />
+                    )}
                   </View>
                 ) : null}
               </Card>
@@ -584,6 +602,19 @@ const styles = StyleSheet.create({
   bookText: {
     fontFamily: fontFamily.bold,
     fontSize: fontSize.sm,
+    color: colors.ink,
+  },
+  activePill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.sunSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.creamLine,
+  },
+  activePillText: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.xs,
     color: colors.ink,
   },
 

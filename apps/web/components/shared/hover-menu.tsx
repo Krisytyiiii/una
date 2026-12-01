@@ -60,6 +60,8 @@ export function HoverMenu({
   value,
   onPick,
   align = "left",
+  buttonClassName,
+  panelWidth = 224,
 }: {
   buttonLabel: React.ReactNode;
   ariaLabel: string;
@@ -68,11 +70,15 @@ export function HoverMenu({
   onPick: (v: string) => void;
   /** Menu edge — preferred side; the panel is viewport-clamped either way. */
   align?: "left" | "right";
+  /** Override the trigger's look (e.g. a 32px-tall select). */
+  buttonClassName?: string;
+  /** Floating panel width; clamped to the viewport. */
+  panelWidth?: number;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const panelPos = useClampedPanel(open, ref, 224, align);
+  const panelPos = useClampedPanel(open, ref, panelWidth, align);
 
   const openMenu = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -114,7 +120,10 @@ export function HoverMenu({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className="inline-flex h-6 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 text-[12px] font-bold text-ink-soft shadow-card transition hover:border-primary-300 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+        className={cn(
+          "inline-flex h-6 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-2.5 text-[12px] font-bold text-ink-soft shadow-card transition hover:border-primary-300 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400",
+          buttonClassName
+        )}
       >
         <span className="max-w-44 truncate">{buttonLabel}</span>
         <ChevronDown

@@ -16,6 +16,8 @@ function fakeDb(options: {
   byId?: Result;
   inserted?: Result;
   existing?: Result;
+  /** The one-live-booking guard query (appointments select, status in ...). */
+  active?: Result;
 }): { db: DbClient; lastInsert: () => Record<string, unknown> | null } {
   let table = "";
   let op = "select";
@@ -28,6 +30,7 @@ function fakeDb(options: {
     filters[column] = value;
     return builder;
   };
+  builder.in = () => builder;
   builder.order = () => builder;
   builder.limit = () => builder;
   builder.insert = (payload: Record<string, unknown>) => {
@@ -42,6 +45,9 @@ function fakeDb(options: {
   builder.maybeSingle = async () => {
     if (table === "pss10_assessments" && op === "select") {
       return options.latest ?? { data: null, error: null };
+    }
+    if (table === "appointments" && op === "select") {
+      return options.active ?? { data: null, error: null };
     }
     return { data: null, error: null };
   };
@@ -158,6 +164,23 @@ describe("bookAppointment", () => {
     });
     await expect(bookAppointment(db, bookingInput(), clockAt(now))).rejects.toThrow(
       /expired/,
+    );
+  });
+
+  it("blocks a second booking while one is still active", async () => {
+    const { db } = fakeDb({
+      latest: {
+        data: {
+          id: PSS_ID,
+          student_id: STUDENT,
+          created_at: "2026-10-20T00:00:00.000Z",
+        },
+        error: null,
+      },
+      active: { data: { id: "appointment-live" }, error: null },
+    });
+    await expect(bookAppointment(db, bookingInput(), clockAt(now))).rejects.toThrow(
+      /already have an active session/,
     );
   });
 

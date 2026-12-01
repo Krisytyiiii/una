@@ -30,6 +30,20 @@ const payloadSchema = z.object({
   dedupeKey: z.string().trim().min(1).max(200).optional().nullable(),
   // Sonner tone for the recipient toast (migration 00044).
   tone: z.enum(["success", "info", "error"]).optional().nullable(),
+  // Structured detail (00082): alias + timestamps only. `.strict()` plus the
+  // DB check constraint means a concern/reason/score/chat body is rejected at
+  // both layers, not merely ignored.
+  payload: z
+    .object({
+      alias: z.string().trim().max(120).optional(),
+      from: z.string().trim().max(40).optional(),
+      to: z.string().trim().max(40).optional(),
+      when: z.string().trim().max(40).optional(),
+      urgent: z.boolean().optional(),
+    })
+    .strict()
+    .optional()
+    .nullable(),
 });
 
 type NotifyType = z.infer<typeof payloadSchema>["type"];
@@ -210,6 +224,14 @@ export async function POST(request: Request) {
   const body = sensitive ? null : parsed.data.body ?? null;
   const { refType, refId } = refFromDedupeKey(parsed.data.dedupeKey);
 
+  // Drop empty/null fields so the payload is exactly the contract. Values are
+  // type-checked above; the DB rejects any key outside the allowlist.
+  const payload = parsed.data.payload
+    ? Object.fromEntries(
+        Object.entries(parsed.data.payload).filter(([, value]) => value !== undefined && value !== null)
+      )
+    : null;
+
   const { error } = await admin.from("notifications").insert(
     recipients.map((profile_id) => ({
       profile_id,
@@ -220,6 +242,7 @@ export async function POST(request: Request) {
       dedupe_key: parsed.data.dedupeKey ?? null,
       ref_type: refType,
       ref_id: refId,
+      payload: payload && Object.keys(payload).length ? payload : null,
       ...(parsed.data.tone ? { tone: parsed.data.tone } : {}),
     }))
   );

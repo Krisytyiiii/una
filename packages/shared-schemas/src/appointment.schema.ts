@@ -21,6 +21,11 @@ export const createAppointmentSchema = z.object({
     .min(10, "Describe your concern in at least 10 characters")
     .max(2000),
   isAnonymous: z.boolean().default(false),
+  /**
+   * Student chose to show their real identity to this session's counselor
+   * (00096). Default off: the counselor sees the alias only.
+   */
+  shareIdentity: z.boolean().default(false),
   /** Client-computed PSS-10 id proving the gate was passed; verified server-side. */
   pss10Id: z.string().uuid().optional(),
   /**

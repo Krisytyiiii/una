@@ -350,50 +350,31 @@ export function ReferStudentSkeleton() {
   );
 }
 
-/** /emergency: wide hero + 3-step rail, then main form/grant column + right rail. */
+/** /emergency: simple header + one focused "Log emergency access" card. */
 export function EmergencySkeleton() {
   return (
     <SkeletonRoot>
-      <div className="mx-auto w-full max-w-6xl space-y-4">
-        <div className="rounded-2xl border border-red-200 bg-gradient-to-br from-white via-cream to-red-50 p-5 shadow-card sm:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="min-w-0 flex-1">
-              <div className="h-2.5 w-28 rounded-full bg-ink/10" />
-              <div className="mt-3 flex items-center gap-2">
-                <div className="h-7 w-56 rounded-lg bg-ink/10" />
-                <div className="h-6 w-28 rounded-full bg-ink/10" />
-              </div>
-              <div className="mt-3 h-3.5 w-full max-w-[560px] rounded-full bg-ink/10" />
-              <div className="mt-2 h-3.5 w-3/4 max-w-[420px] rounded-full bg-ink/10" />
-            </div>
-            <div className="h-[86px] w-full rounded-xl border border-white/70 bg-white/70 lg:w-44" />
-          </div>
-          <div className="mt-5 grid gap-2 sm:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="h-[58px] rounded-xl border border-white/70 bg-white/60" />
-            ))}
-          </div>
+      <div className="mx-auto w-full max-w-2xl space-y-4">
+        <div>
+          <div className="h-2.5 w-28 rounded-full bg-ink/10" />
+          <div className="mt-3 h-7 w-56 rounded-lg bg-ink/10" />
+          <div className="mt-3 h-3.5 w-full max-w-[520px] rounded-full bg-ink/10" />
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-          <div className="space-y-4">
-            <div className="rounded-lg border border-ink/10 bg-white p-5 shadow-card">
-              <div className="h-4 w-52 rounded-full bg-ink/10" />
-              <div className="mt-4 h-10 rounded-lg bg-ink/10" />
-              <div className="mt-3 flex gap-2">
-                <div className="h-6 w-40 rounded-full bg-ink/10" />
-                <div className="h-6 w-48 rounded-full bg-ink/10" />
-              </div>
-              <div className="mt-3 h-20 rounded-lg bg-ink/10" />
-              <div className="mt-3 flex justify-end">
-                <div className="h-6 w-40 rounded-full bg-ink/10" />
-              </div>
-            </div>
-            <div className="h-[120px] rounded-lg border border-red-100 bg-white shadow-card" />
+        <div className="rounded-lg border border-ink/10 bg-white p-5 shadow-card">
+          <div className="flex items-center justify-between">
+            <div className="h-4 w-52 rounded-full bg-ink/10" />
+            <div className="h-3 w-24 rounded-full bg-ink/10" />
           </div>
-          <div className="space-y-4">
-            <div className="h-[190px] rounded-lg border border-ink/10 bg-white shadow-card" />
-            <div className="h-[150px] rounded-lg border border-red-100 bg-white shadow-card" />
+          <div className="mt-4 h-10 rounded-lg bg-ink/10" />
+          <div className="mt-3 flex gap-2">
+            <div className="h-6 w-40 rounded-full bg-ink/10" />
+            <div className="h-6 w-48 rounded-full bg-ink/10" />
+          </div>
+          <div className="mt-3 h-20 rounded-lg bg-ink/10" />
+          <div className="mt-3 h-10 rounded-lg bg-ink/5" />
+          <div className="mt-3 flex justify-end">
+            <div className="h-8 w-44 rounded-lg bg-ink/10" />
           </div>
         </div>
       </div>

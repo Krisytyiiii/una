@@ -23,11 +23,15 @@ export type BoardAppointment = {
   meeting_created_at?: string | null;
   /** True for sessions minted as follow-ups from a session note (00054). */
   is_follow_up: boolean;
+  /**
+   * Student chose to reveal their identity to this session's counselor and
+   * the head (00096). False = alias only.
+   */
+  share_identity: boolean;
   /** Origin session the follow-up was documented from; null for regular bookings. */
   follow_up_of: string | null;
   /** True when this session still needs a fresh pre-session PSS-10 (00068). */
-  pss10_required: boolean;
-  /** Counselor-recorded waiver timestamp; null when no waiver. */
+  pss10_required: boolean;  /** Counselor-recorded waiver timestamp; null when no waiver. */
   pss10_waived_at: string | null;
   /** Operational waiver reason (never clinical detail). */
   pss10_waiver_reason: string | null;
@@ -73,6 +77,9 @@ export type AppointmentsStats = {
   assigned: number;
   confirmed: number;
   completed: number;
+  cancelled: number;
+  rejected: number;
+  no_show: number;
   unassigned: number;
 };
 
@@ -102,7 +109,7 @@ export type AppointmentsBoardData = {
   page: number;
   size: number;
   hasMore: boolean;
-  /** Server-side total (estimated counts, RLS-scoped) — "~N" labels. */
+  /** Server-side total (exact count, RLS-scoped) for the pager. */
   totalApprox: number;
   stats: AppointmentsStats;
   kindCounts: { appointments: number; followups: number };
@@ -130,11 +137,15 @@ export const DEFAULT_APPOINTMENTS_SCOPE: AppointmentsScope = {
 };
 
 /**
- * Cursor chain per scope signature — index i holds the cursor FOR page i+1
- * (index 0 is always null = page 1). Module-scoped: survives in-app
- * navigation. Deep ?page=N links walk forward once with limit-1 probes.
+ * Cursor chain per scope signature — index i holds the cursor that STARTS page
+ * i+1 (index 0 is always null = page 1). `undefined` means "past the last
+ * page", so a stale deep link can't fall back to page 1's rows.
+ *
+ * Module-scoped: survives in-app navigation. Deep ?page=N links walk forward
+ * page-by-page using full `size` probes — a limit-1 probe only advances one
+ * row, which made page 2 start after row 1 instead of row `size`.
  */
-const cursorChains = new Map<string, (AppointmentCursor | null)[]>();
+const cursorChains = new Map<string, (AppointmentCursor | null | undefined)[]>();
 
 function chainKey(scope: { size: number; status: string; mode: string; counselor: string; kind: string; asc: boolean; orderBy: string }): string {
   return `${scope.size}|${scope.status}|${scope.mode}|${scope.counselor}|${scope.kind}|${scope.asc ? "a" : "d"}|${scope.orderBy}`;
@@ -169,7 +180,7 @@ export async function fetchAppointmentCard(id: string): Promise<{ row: BoardAppo
   const supabase = createClient();
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, created_at, updated_at, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason")
+    .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, share_identity, created_at, updated_at, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason")
     .eq("id", id)
     .single();
   if (error || !data) throw new Error("Session not found.");
@@ -253,7 +264,17 @@ export const APPOINTMENTS_BOARD_STALE_MS = 60_000;
 
 const EMPTY_MAP = new Map<string, string>();
 const EMPTY_SLOTS_BY_COUNSELOR = new Map<string, BoardSlot[]>();
-const EMPTY_STATS: AppointmentsStats = { total: 0, pending: 0, assigned: 0, confirmed: 0, completed: 0, unassigned: 0 };
+const EMPTY_STATS: AppointmentsStats = {
+  total: 0,
+  pending: 0,
+  assigned: 0,
+  confirmed: 0,
+  completed: 0,
+  cancelled: 0,
+  rejected: 0,
+  no_show: 0,
+  unassigned: 0,
+};
 const EMPTY_KIND = { appointments: 0, followups: 0 };
 
 const ACTIVE_APPT = ["pending", "assigned", "confirmed"] as const;
@@ -316,14 +337,14 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
     };
   }
 
-  // Every role reads the same board order: scheduled_at ascending, so the
-  // soonest session is always on top and the first visible column ("When") is
-  // actually sorted. The default status scope is "active" (pending/assigned/
-  // confirmed) so old completed history never pushes today's queue down the
-  // page. Activity/created timestamps stay on the row but no longer decide the
-  // order — sorting by an invisible key made rows look randomly shuffled.
-  const asc = true;
-  const orderBy: "created_at" | "updated_at" | "scheduled_at" = "scheduled_at";
+  // Every role reads the same board order: newest booking first. The head and
+  // counselors triage in the order requests arrive, so a just-submitted booking
+  // must sit on top regardless of how far out the session is — ordering by the
+  // session time buried new requests under sessions happening sooner. The
+  // `created_at` trail is immutable, so the order only changes when a new row
+  // is booked. Activity (`updated_at`) and the session time stay on the row.
+  const asc = false;
+  const orderBy: "created_at" = "created_at";
   const listOpts = {
     status,
     mode,
@@ -339,27 +360,55 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
     chain = [null];
     cursorChains.set(key, chain);
   }
+  // Page 1 is the canonical head — re-reading it drops cursors that were
+  // computed before rows were added/removed, so deeper pages can't inherit a
+  // stale "past the end" marker.
+  if (page === 1) chain.length = 1;
   while (chain.length < page) {
-    const probe = await listAppointmentPage(supabase, { ...listOpts, limit: 1, cursor: chain[chain.length - 1] });
-    chain.push(probe.nextCursor);
-    if (!probe.hasMore) break;
+    const prev = chain[chain.length - 1];
+    if (prev === undefined) {
+      chain.push(undefined);
+      continue;
+    }
+    const probe = await listAppointmentPage(supabase, { ...listOpts, limit: size, cursor: prev });
+    // A full-page probe returns the cursor after `size` rows. When a page has
+    // no further rows, every deeper page is empty — mark it so we never query
+    // with a null cursor and accidentally re-render page 1.
+    chain.push(probe.hasMore ? probe.nextCursor : undefined);
   }
-  const { rows, nextCursor, hasMore } = await listAppointmentPage(supabase, {
-    ...listOpts,
-    limit: size,
-    cursor: chain[page - 1] ?? null,
-  });
-  chain[page] = nextCursor;
+  const pageCursor = chain[page - 1];
+  const { rows, nextCursor, hasMore } =
+    pageCursor === undefined
+      ? { rows: [] as unknown[], nextCursor: null, hasMore: false }
+      : await listAppointmentPage(supabase, {
+          ...listOpts,
+          limit: size,
+          cursor: pageCursor,
+        });
+  // The next page only exists while this one has more rows; otherwise mark it
+  // beyond-the-end so a later request can't wrap back to page 1's cursor.
+  chain[page] = pageCursor === undefined || !hasMore ? undefined : nextCursor;
   const appointments = ((rows ?? []) as BoardAppointment[]);
   const appointmentsWithCheckins = appointments.length
     ? await attachLinkedCheckins(supabase, appointments)
     : appointments;
 
-  // Stats + kind tabs: estimated counts (RLS-scoped, one parallel batch).
-  // Tabs show role-scope queue sizes; the text search stays client-side.
-  const countBase = (extra?: (q: any) => any) => {
-    let q = supabase.from("appointments").select("id", { count: "estimated", head: true });
+  // Stats + status counts: exact counts (RLS-scoped, one parallel batch).
+  // Exact (not estimated) so the filter can hide a status only when it truly
+  // has no rows, and a tab can never promise rows the table won't show. They
+  // mirror the list's filters (kind tab, mode, counselor); only text search
+  // stays client-side and applies to the loaded page.
+  type CountOpts = { ignoreCounselorFilter?: boolean; ignoreKindFilter?: boolean };
+  const countBase = (extra?: (q: any) => any, opts: CountOpts = {}) => {
+    let q = supabase.from("appointments").select("id", { count: "exact", head: true });
     if (r === "counselor" && cid) q = q.eq("counselor_id", cid);
+    if (!opts.ignoreKindFilter) q = q.eq("is_follow_up", scope.kind === "followups");
+    if (mode !== "all") q = q.eq("mode", mode as "in_person" | "online");
+    if (!opts.ignoreCounselorFilter && listOpts.counselor !== "all") {
+      q = listOpts.counselor === "unassigned"
+        ? q.is("counselor_id", null)
+        : q.eq("counselor_id", listOpts.counselor);
+    }
     if (extra) q = extra(q);
     return q;
   };
@@ -369,6 +418,9 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
     assignedRes,
     confirmedRes,
     completedRes,
+    cancelledRes,
+    rejectedRes,
+    noShowRes,
     unassignedRes,
     regularRes,
     followupRes,
@@ -378,9 +430,12 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
     countBase((q) => q.eq("status", "assigned")),
     countBase((q) => q.eq("status", "confirmed")),
     countBase((q) => q.eq("status", "completed")),
-    countBase((q) => q.in("status", [...ACTIVE_APPT]).is("counselor_id", null)),
-    countBase((q) => q.eq("is_follow_up", false)),
-    countBase((q) => q.eq("is_follow_up", true)),
+    countBase((q) => q.eq("status", "cancelled")),
+    countBase((q) => q.eq("status", "rejected")),
+    countBase((q) => q.eq("status", "no_show")),
+    countBase((q) => q.in("status", [...ACTIVE_APPT]).is("counselor_id", null), { ignoreCounselorFilter: true }),
+    countBase((q) => q.eq("is_follow_up", false), { ignoreKindFilter: true }),
+    countBase((q) => q.eq("is_follow_up", true), { ignoreKindFilter: true }),
   ]);
 
   const studentIds = [...new Set(appointments.map((a) => a.student_id).filter((id): id is string => !!id))];
@@ -478,6 +533,9 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
       assigned: assignedRes.count ?? 0,
       confirmed: confirmedRes.count ?? 0,
       completed: completedRes.count ?? 0,
+      cancelled: cancelledRes.count ?? 0,
+      rejected: rejectedRes.count ?? 0,
+      no_show: noShowRes.count ?? 0,
       unassigned: unassignedRes.count ?? 0,
     },
     kindCounts: {

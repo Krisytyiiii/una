@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useFeedbackBoard } from "@/lib/hooks/use-feedback-board";
 import { useClearSectionBadge } from "@/lib/hooks/use-clear-section-badge";
+import { useFocusRow } from "@/lib/hooks/use-focus-row";
 import { Card } from "@/components/ui/primitives";
 import { ReportBars, ReportDonut, ReportLines } from "@/components/shared/reports-charts";
 import { CHART_PRIMARY, ratingColor } from "@/lib/report-palette";
@@ -53,6 +54,9 @@ export default function FeedbackAdminPage() {
   const [query, setQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
   const listRef = useRef<HTMLDivElement>(null);
+  // QA 1.9: feedback notices link to /feedback#focus-<id>; the shared hash
+  // hook scrolls the row into view and flashes a ring.
+  const focusedFeedbackId = useFocusRow(rows);
 
   useEffect(() => {
     if (isError) toast.error("Couldn't load feedback right now.");
@@ -480,6 +484,7 @@ export default function FeedbackAdminPage() {
           isCounselor={isCounselor}
           hasMore={visible.length < filtered.length}
           onShowMore={() => setVisibleLimit((n) => n + PAGE_STEP)}
+          focusedId={focusedFeedbackId}
         />
         <div className="space-y-4 xl:sticky xl:top-4">
           <WordCloud loading={loading} rows={rows} />

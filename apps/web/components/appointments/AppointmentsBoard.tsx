@@ -168,9 +168,6 @@ function isToday(iso: string): boolean {
   );
 }
 
-/** Statuses with a meaningful count chip; terminal states stay selectable. */
-const PRIMARY_STATUSES = ["pending", "assigned", "confirmed", "completed"] as const;
-
 /** Compact labeled button — text first so nothing depends on icon recall. */
 function ActionButton({
   variant,
@@ -382,8 +379,9 @@ function HeadNextStep({
 }
 
 /**
- * Board — a sticky-feeling filter bar and the student table. Every filter is
- * a visible control (no buried menus) so the current view is always obvious.
+ * Board — a filter bar (search + 32px status/mode/counselor selects) and the
+ * session table. Each select shows the active value on its trigger so the
+ * current view is always obvious.
  */
 export function AppointmentsBoard({
   visible,
@@ -415,6 +413,7 @@ export function AppointmentsBoard({
   onClearFilters,
   statusCounts,
   kindFilter = "appointments",
+  setKindFilter,
   page,
   size,
   totalApprox,
@@ -457,9 +456,18 @@ export function AppointmentsBoard({
   onNotes: (appt: Appt) => void;
   /** Reset every structured filter + the text search. */
   onClearFilters: () => void;
-  statusCounts: { pending: number; assigned: number; confirmed: number; completed: number };
-  /** Active board tab — tailors the empty state. */
+  statusCounts: {
+    pending: number;
+    assigned: number;
+    confirmed: number;
+    completed: number;
+    cancelled: number;
+    rejected: number;
+    no_show: number;
+  };
+  /** Active session kind — drives the board query and the empty state. */
   kindFilter?: "appointments" | "followups";
+  setKindFilter: (kind: "appointments" | "followups") => void;
   page: number;
   size: number;
   totalApprox: number;
@@ -472,12 +480,40 @@ export function AppointmentsBoard({
   // from a stray click in the Counselor column.
   const [reassignId, setReassignId] = useState<string | null>(null);
   const filtersActive =
-    query.trim() !== "" || statusFilter !== "active" || modeFilter !== "all" || counselorFilter !== "all";
+    query.trim() !== "" || statusFilter !== "all" || modeFilter !== "all" || counselorFilter !== "all";
   const range = pageRange(page, size, visible.length);
+  // One 32px select replaces the chip row: the full status set never has to
+  // squeeze into a horizontally scrolling strip on narrow screens. Only
+  // statuses that actually exist in the current scope are offered, so the
+  // dropdown never lists a state no row can have.
+  const statusOptions: { value: string; label: string }[] = [
+    { value: "all", label: "All statuses" },
+    { value: "active", label: "Active" },
+    ...STATUSES.filter((s) => s === statusFilter || statusCounts[s] > 0).map((s) => ({
+      value: s,
+      label: statusLabel(s),
+    })),
+  ];
+  const statusButtonLabel =
+    statusFilter === "all"
+      ? "All statuses"
+      : statusFilter === "active"
+        ? "Active"
+        : statusLabel(statusFilter);
+  const modeOptions = [
+    { value: "all", label: "All modes" },
+    { value: "in_person", label: "In person" },
+    { value: "online", label: "Online" },
+  ];
+  const modeButtonLabel = modeOptions.find((m) => m.value === modeFilter)?.label ?? "All modes";
+  const kindOptions = [
+    { value: "appointments", label: "Appointments" },
+    { value: "followups", label: "Follow-up sessions" },
+  ];
 
   return (
     <>
-      {/* Filter bar — search, status chips, mode + counselor, reset. */}
+      {/* Filter bar — search plus 32px session-type, status, mode, and counselor selects. */}
       <div className="border-b border-ink/10 bg-cream/20 px-4 py-3 sm:px-5">
         {/* Search gets its own row, pinned top-right — never mixed in with
             the status/mode tabs below. */}
@@ -495,80 +531,38 @@ export function AppointmentsBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="flex flex-wrap items-center gap-1 rounded-lg border border-ink/10 bg-white p-1"
-              role="group"
-              aria-label="Filter by status"
-            >
-              <button
-                type="button"
-                aria-pressed={statusFilter === "active"}
-                onClick={() => setStatusFilter("active")}
-                title="Show only sessions that still need action"
-                className={
-                  statusFilter === "active"
-                    ? "inline-flex h-7 items-center gap-1 rounded-md bg-primary-600 px-2.5 text-[11.5px] font-bold text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                    : "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-bold text-ink-soft transition-colors hover:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                }
-              >
-                Active
-                <span className={statusFilter === "active" ? "text-primary-100" : "text-ink-faint"}>
-                  {statusCounts.pending + statusCounts.assigned + statusCounts.confirmed}
-                </span>
-              </button>
-              {STATUSES.map((s) => {
-                const count =
-                  PRIMARY_STATUSES.includes(s as (typeof PRIMARY_STATUSES)[number])
-                    ? statusCounts[s as keyof typeof statusCounts]
-                    : 0;
-                const active = statusFilter === s;
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setStatusFilter(s)}
-                    title={`Show ${statusLabel(s).toLowerCase()}`}
-                    className={
-                      active
-                        ? "inline-flex h-7 items-center gap-1 rounded-md bg-primary-600 px-2.5 text-[11.5px] font-bold text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                        : "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-bold text-ink-soft transition-colors hover:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                    }
-                  >
-                    {statusLabel(s)}
-                    {count > 0 && (
-                      <span className={active ? "text-primary-100" : "text-ink-faint"}>{count}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <HoverMenu
+              ariaLabel="Filter by session type"
+              align="left"
+              panelWidth={200}
+              buttonLabel={kindFilter === "followups" ? "Follow-up sessions" : "Appointments"}
+              options={kindOptions}
+              value={kindFilter}
+              onPick={(v) => setKindFilter(v as "appointments" | "followups")}
+              buttonClassName="h-8 min-w-[150px] justify-between gap-2 rounded-lg border-ink/15 px-3 text-[12px] shadow-none"
+            />
 
-            <div
-              className="flex rounded-lg border border-ink/10 bg-white p-1"
-              role="group"
-              aria-label="Filter by session mode"
-            >
-              {[
-                { value: "all", label: "All modes" },
-                { value: "in_person", label: "In person" },
-                { value: "online", label: "Online" },
-              ].map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  aria-pressed={modeFilter === m.value}
-                  onClick={() => setModeFilter(m.value)}
-                  className={
-                    modeFilter === m.value
-                      ? "h-7 rounded-md bg-accent-400 px-2.5 text-[11.5px] font-bold text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                      : "h-7 rounded-md px-2.5 text-[11.5px] font-bold text-ink-soft transition-colors hover:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                  }
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
+            <HoverMenu
+              ariaLabel="Filter by status"
+              align="left"
+              panelWidth={220}
+              buttonLabel={statusButtonLabel}
+              options={statusOptions}
+              value={statusFilter}
+              onPick={setStatusFilter}
+              buttonClassName="h-8 min-w-[150px] justify-between gap-2 rounded-lg border-ink/15 px-3 text-[12px] shadow-none"
+            />
+
+            <HoverMenu
+              ariaLabel="Filter by session mode"
+              align="left"
+              panelWidth={180}
+              buttonLabel={modeButtonLabel}
+              options={modeOptions}
+              value={modeFilter}
+              onPick={setModeFilter}
+              buttonClassName="h-8 min-w-[130px] justify-between gap-2 rounded-lg border-ink/15 px-3 text-[12px] shadow-none"
+            />
 
             {role !== "counselor" && (
               <HoverMenu
@@ -590,6 +584,7 @@ export function AppointmentsBoard({
                 ]}
                 value={counselorFilter}
                 onPick={setCounselorFilter}
+                buttonClassName="h-8 min-w-[150px] justify-between gap-2 rounded-lg border-ink/15 px-3 text-[12px] shadow-none"
               />
             )}
 
@@ -610,8 +605,8 @@ export function AppointmentsBoard({
             "Loading appointments…"
           ) : (
             <>
-              Showing {range.start}–{range.end} of ~{totalApprox}{" "}
-              {kindFilter === "followups" ? "follow-up sessions" : "sessions"}
+              Showing {range.start}–{range.end} of {totalApprox}{" "}
+              {kindFilter === "followups" ? "follow-up sessions" : "sessions"} · newest booking first
               {query.trim() ? " · search matches this page only" : ""} · open a row for the full record (including the concern).
             </>
           )}
@@ -624,7 +619,7 @@ export function AppointmentsBoard({
         <table className="w-full min-w-[800px] text-left text-sm" aria-busy={loading}>
           <thead>
             <tr className="border-b border-ink/10 bg-cream/30 text-[11px] uppercase tracking-wide text-ink-muted">
-              <th className="px-4 py-2.5 font-bold">When</th>
+              <th className="whitespace-nowrap px-4 py-2.5 font-bold">Session date/time</th>
               <th className="px-4 py-2.5 font-bold">Student</th>
               <th className="px-4 py-2.5 font-bold">Counselor</th>
               <th className="px-4 py-2.5 font-bold">Mode</th>

@@ -15,7 +15,9 @@ import Check from 'lucide-react-native/icons/check';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import CalendarCheck from 'lucide-react-native/icons/calendar-check';
 import { bookableDays, bookableSlots, type AvailabilityWindow, type BookableSlot } from '@dorsu/shared-services';
+import type { AppointmentRow } from '@dorsu/shared-types';
 import { getSupabase } from '@/lib/supabase/client';
+import { fetchActiveBooking } from '@/lib/active-booking';
 import {
   colors,
   fontFamily,
@@ -107,10 +109,14 @@ export default function Book() {
   const [mode, setMode] = useState<MeetModeId>('inperson');
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<BookableSlot | null>(null);
-  const [alias, setAlias] = useState(true);
+  // Off by default: the counselor sees the alias. Turning it on shares the
+  // student's real identity with this session's counselor and the head (00096).
+  const [shareIdentity, setShareIdentity] = useState(false);
   const [windows, setWindows] = useState<AvailabilityWindow[] | null>(null);
   const [availabilityError, setAvailabilityError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  // undefined = still checking; null = free to book; a row = already booked.
+  const [activeBooking, setActiveBooking] = useState<AppointmentRow | null | undefined>(undefined);
   const insets = useSafeAreaInsets();
 
   // Real counselor availability (RLS lets any signed-in user read it). The
@@ -153,6 +159,22 @@ export default function Book() {
       alive = false;
     };
   }, [reloadKey]);
+
+  // One live booking at a time. Fail open on a read error: a transient network
+  // problem must not lock the student out of the flow they can already see.
+  useEffect(() => {
+    let alive = true;
+    void fetchActiveBooking()
+      .then((row) => {
+        if (alive) setActiveBooking(row);
+      })
+      .catch(() => {
+        if (alive) setActiveBooking(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const days = useMemo(() => (windows ? bookableDays(windows, new Date(), 7) : []), [windows]);
   const times = useMemo(
@@ -199,7 +221,7 @@ export default function Book() {
         date: day,
         time: slot.label,
         start: slot.startIso,
-        alias: alias ? '1' : '0',
+        share: shareIdentity ? '1' : '0',
       },
     });
   };
@@ -208,7 +230,7 @@ export default function Book() {
     ? `${slot.label} · ${dayLabel?.weekdayShort ?? ''} ${dayLabel?.dayOfMonth ?? ''}`
     : 'Pick a concern, day and time';
   const footerMeta = ready && concern
-    ? `${concern} · ${mode === 'online' ? 'Online' : 'In person'}${alias ? ' · Alias on' : ''}`
+    ? `${concern} · ${mode === 'online' ? 'Online' : 'In person'}${shareIdentity ? ' · Identity shared' : ' · Alias on'}`
     : 'Sessions last about 60 minutes.';
 
   return (
@@ -234,6 +256,30 @@ export default function Book() {
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+          {activeBooking === undefined ? (
+            <Card style={styles.blockCard}>
+              <View style={styles.stateRow}>
+                <ActivityIndicator size="small" color={colors.blue} />
+                <Text style={styles.stateText}>Checking your bookings…</Text>
+              </View>
+            </Card>
+          ) : activeBooking ? (
+            <Card style={styles.blockCard}>
+              <View style={styles.blockIcon}>
+                <CalendarCheck size={24} color={colors.ink} />
+              </View>
+              <Text style={styles.blockTitle}>You already have an active session</Text>
+              <Text style={styles.blockBody}>
+                Please complete or cancel it before booking another.
+              </Text>
+              <Button
+                label="Go to my sessions"
+                variant="outline"
+                onPress={() => router.push('/(tabs)/sessions')}
+              />
+            </Card>
+          ) : (
+            <>
           <Section step="01" title="What's on your mind?" caption="Pick what fits best. You can share more later.">
             <View style={styles.chips}>
               {concerns.map((c) => (
@@ -400,20 +446,27 @@ export default function Book() {
               <ShieldCheck size={18} color={colors.ink} />
             </View>
             <View style={styles.flex}>
-              <Text style={styles.aliasTitle}>Book under my alias</Text>
-              <Text style={styles.aliasSub}>Your name stays hidden until you choose to share it.</Text>
+              <Text style={styles.aliasTitle}>Reveal my identity to my counselor</Text>
+              <Text style={styles.aliasSub}>
+                Off: your counselor only sees your alias. On: they see your name and contact
+                details for this session.
+              </Text>
             </View>
             <Switch
-              value={alias}
-              onValueChange={setAlias}
+              value={shareIdentity}
+              onValueChange={setShareIdentity}
               accessibilityRole="switch"
-              accessibilityState={{ checked: alias }}
+              accessibilityLabel="Reveal my identity to my counselor"
+              accessibilityState={{ checked: shareIdentity }}
               trackColor={{ true: colors.sun, false: colors.border }}
               thumbColor={colors.white}
             />
           </View>
+            </>
+          )}
         </ScrollView>
 
+        {activeBooking === null ? (
         <View style={[styles.footer, { marginBottom: insets.bottom + TAB_BAR_BASE + spacing.sm }]}>
           <View style={styles.footerCard}>
             <View style={styles.footerTop}>
@@ -444,6 +497,7 @@ export default function Book() {
             />
           </View>
         </View>
+        ) : null}
       </SafeAreaView>
       <TabBar />
     </View>
@@ -598,6 +652,30 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
   },
   stateCol: { gap: spacing.sm },
+  blockCard: { gap: spacing.sm, paddingVertical: spacing.lg },
+  blockIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.sunSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  blockTitle: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.lg,
+    color: colors.ink,
+    textAlign: 'center',
+  },
+  blockBody: {
+    fontFamily: fontFamily.regular,
+    fontSize: fontSize.sm,
+    color: colors.muted,
+    textAlign: 'center',
+    lineHeight: 19,
+    marginBottom: spacing.xs,
+  },
   stateText: {
     flex: 1,
     fontFamily: fontFamily.regular,

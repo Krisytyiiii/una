@@ -18,6 +18,8 @@ export type BranchedMenuLeaf = {
   label: string;
   icon?: unknown;
   badge?: number;
+  /** `urgent` paints the pill red; `neutral` is the default blue tint. */
+  badgeTone?: "neutral" | "urgent";
   title?: string;
   ariaLabel?: string;
   pending?: boolean;
@@ -316,7 +318,11 @@ export function BranchedMenu({
                           ) : null}
                           <span className="branched-menu__text">{kid.label}</span>
                           {kid.badge ? (
-                            <span className="branched-menu__badge" aria-hidden>
+                            <span
+                              className="branched-menu__badge"
+                              data-tone={kid.badgeTone ?? "neutral"}
+                              aria-hidden
+                            >
                               {kid.badge > 99 ? "99+" : kid.badge}
                             </span>
                           ) : null}

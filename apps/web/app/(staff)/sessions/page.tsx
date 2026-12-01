@@ -9,6 +9,7 @@ import { useSessionsCalendar, SESSIONS_CALENDAR_KEY, type CalendarSession, type 
 import { APPOINTMENTS_BOARD_KEY } from "@/lib/hooks/use-appointments-board";
 import { COUNSELOR_DASHBOARD_KEY } from "@/lib/hooks/use-counselor-dashboard";
 import { useMutationAction } from "@/lib/hooks/use-mutation-action";
+import { useDeepLinkFocus } from "@/lib/hooks/use-deep-link-focus";
 import { patchBoard } from "@/lib/patch-board";
 import { notifyStaff } from "@/lib/notify";
 import { MONTHS, dayKey, isSessionLive, monthCells, sameDay, sessionPhase, startOfDay, weekDays } from "@/lib/calendar";
@@ -248,7 +249,7 @@ export default function SessionCalendarPage() {
     return notifyStaff(headIds, {
       type: "appointment",
       title: `${title} — ${alias}`,
-      body: `${alias} · ${when}`,
+      body: `${alias}, ${when}`,
       link: `/appointments#focus-${appt.id}`,
       dedupeKey: `appt:${appt.id}:${kind === "complete" ? "completed" : "no-show"}`,
       tone: kind === "complete" ? "success" : "error",
@@ -308,7 +309,7 @@ export default function SessionCalendarPage() {
       try { window.sessionStorage.setItem(`live-notified-${s.id}`, "1"); } catch { /* private mode — ref guard still applies */ }
       toast.message(`Session is live now — ${alias}`, {
         id: `live-${s.id}`,
-        description: `${when} · ${s.mode === "online" ? "Online" : "In person"}`,
+        description: `${when}. ${s.mode === "online" ? "Online" : "In person"}`,
         position: "top-right",
         action: {
           label: "View",
@@ -386,6 +387,25 @@ export default function SessionCalendarPage() {
     setOverlayOpen(false);
     setSelectedId(null);
   };
+
+  // QA 1.9: a notification can carry /sessions?appointment=<id> — jump the
+  // calendar to that day and open the session. The shared hook strips the
+  // param and shows "no longer available" when the row has gone (cancelled,
+  // deleted, or scoped to another counselor).
+  const focusedAppointmentId = useDeepLinkFocus({
+    param: "appointment",
+    ids: visible.map((s) => s.id),
+    ready: !loading && !!calendar,
+    onFound: (id) => {
+      const session = visible.find((s) => s.id === id);
+      if (!session) return;
+      setModeFilter("all");
+      setCursor(new Date(session.scheduled_at));
+      setSelectedDay(startOfDay(new Date(session.scheduled_at)));
+      setSelectedId(id);
+      setOverlayOpen(true);
+    },
+  });
 
   const title =
     view === "month"
@@ -662,7 +682,7 @@ export default function SessionCalendarPage() {
             </p>
             <span className="text-[11px] font-semibold text-ink-faint">
               {scopedSessions.length} confirmed session{scopedSessions.length === 1 ? "" : "s"} in view
-              {modeFilter !== "all" ? ` · ${modeLabel}` : ""}
+              {modeFilter !== "all" ? `, ${modeLabel}` : ""}
             </span>
           </div>
         </section>
@@ -689,6 +709,7 @@ export default function SessionCalendarPage() {
           day={selectedDay}
           sessions={selectedSessions}
           selected={selected}
+          focusedId={focusedAppointmentId}
           aliases={aliases}
           counselorNames={counselorNames}
           role={role}

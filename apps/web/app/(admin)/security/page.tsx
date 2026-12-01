@@ -9,6 +9,7 @@ import { breakGlassSchema, type BreakGlassInput } from "@dorsu/shared-schemas";
 import { actionPolicy, type AppAction } from "@dorsu/shared-services";
 import { useSecurityBoard } from "@/lib/hooks/use-security-board";
 import { useClearSectionBadge } from "@/lib/hooks/use-clear-section-badge";
+import { useDeepLinkFocus } from "@/lib/hooks/use-deep-link-focus";
 import {
   ArrowRight,
   Check,
@@ -30,6 +31,7 @@ import { timeAgo } from "@/lib/format";
 import { Button, Card, FieldError, Input, Textarea } from "@/components/ui/primitives";
 import { Dropdown } from "@/components/shared/dropdown";
 import { EventRow, type GlassLog } from "@/components/security/EventRow";
+import type { BreakGlassAttachment } from "@/lib/hooks/use-break-glass-attachments";
 import { notifyStaff } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
@@ -46,6 +48,7 @@ type AuditRow = {
 const EMPTY_LOGS: GlassLog[] = [];
 const EMPTY_AUDIT: AuditRow[] = [];
 const EMPTY_MAP = new Map<string, string>();
+const EMPTY_ATTACHMENTS = new Map<string, BreakGlassAttachment[]>();
 const EMPTY_STUDENTS: { id: string; label: string }[] = [];
 const EMPTY_COUNTS = new Map<string, number>();
 const EMPTY_IDS: string[] = [];
@@ -83,6 +86,7 @@ export default function SecurityPage() {
   const audit = board?.audit ?? EMPTY_AUDIT;
   const names = board?.names ?? EMPTY_MAP;
   const aliases = board?.aliases ?? EMPTY_MAP;
+  const attachments = board?.attachments ?? EMPTY_ATTACHMENTS;
   const students = board?.students ?? EMPTY_STUDENTS;
   const roleCounts = board?.roleCounts ?? EMPTY_COUNTS;
   const deactivated = board?.deactivated ?? 0;
@@ -113,6 +117,16 @@ export default function SecurityPage() {
     if (isError) toast.error("Couldn't load security data right now.");
   }, [isError]);
 
+  // QA 1.9: security notices carry /security?event=<id> — scroll to that
+  // break-glass row and flash it. If the row fell out of the recent 50 (or was
+  // removed), the shared hook shows "no longer available".
+  const focusedEventId = useDeepLinkFocus({
+    param: "event",
+    ids: logs.map((l) => l.id),
+    ready: !loading && !!board,
+    onFound: () => setEventFilter("all"),
+  });
+
   const unreviewed = useMemo(() => logs.filter((l) => !l.reviewed_at), [logs]);
 
   const eventTabs = useMemo(
@@ -131,8 +145,15 @@ export default function SecurityPage() {
         : eventFilter === "unreviewed"
           ? logs.filter((l) => !l.reviewed_at)
           : logs.filter((l) => !!l.reviewed_at);
-    return rows.slice(0, 4);
-  }, [logs, eventFilter]);
+    const preview = rows.slice(0, 4);
+    // A deep-linked event may be older than the 4-row preview; keep it in the
+    // list so the highlight/scroll can reach it without changing the filter.
+    if (focusedEventId && !preview.some((l) => l.id === focusedEventId)) {
+      const target = rows.find((l) => l.id === focusedEventId);
+      if (target) return [...preview, target];
+    }
+    return preview;
+  }, [logs, eventFilter, focusedEventId]);
 
   const actions = useMemo(() => Object.keys(actionPolicy) as AppAction[], []);
   const filteredActions = useMemo(() => {
@@ -152,7 +173,9 @@ export default function SecurityPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studentId: v.studentId, justification: v.justification }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      const json = (await res.json().catch(() => null)) as
+        | { error?: string; log?: { id?: string } }
+        | null;
       if (!res.ok) throw new Error(json?.error ?? "Couldn't log that access.");
       reset();
       setStudentPick("");
@@ -162,7 +185,7 @@ export default function SecurityPage() {
         type: "system",
         title: "Emergency access logged",
         body: `${names.get(me) ?? "Staff"} opened a restricted record with justification on file.`,
-        link: "/security",
+        link: json?.log?.id ? `/security?event=${json.log.id}` : "/security",
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't log that access.");
@@ -188,7 +211,7 @@ export default function SecurityPage() {
         type: "system",
         title: "Emergency access reviewed",
         body: "The head reviewed your logged emergency access. No further action needed.",
-        link: "/security",
+        link: `/security?event=${log.id}`,
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't record the review.");
@@ -586,6 +609,8 @@ export default function SecurityPage() {
                     reviewerName={names.get(l.reviewed_by ?? "")}
                     busy={busyId === l.id}
                     variant="preview"
+                    highlighted={focusedEventId === l.id}
+                    attachments={attachments.get(l.id)}
                     onMarkReviewed={(log) => void markReviewed(log)}
                   />
                 ))}

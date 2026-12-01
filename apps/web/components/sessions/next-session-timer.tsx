@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { formatLong } from "@/components/appointments/status";
+import { formatLong } from "@/lib/calendar";
 import type { CalendarSession } from "@/lib/hooks/use-sessions-calendar";
 
 function parts(ms: number) {
@@ -76,7 +76,7 @@ export function NextSessionTimer({
       <span className="relative min-w-0">
         <span className="block truncate font-display text-sm font-bold">{alias}</span>
         <span className="mt-0.5 block truncate text-[12px] text-white/80">
-          {formatLong(session.scheduled_at)} · {session.mode === "online" ? "Online" : "In person"}
+          {formatLong(session.scheduled_at)}. {session.mode === "online" ? "Online" : "In person"}
         </span>
       </span>
 
@@ -134,7 +134,7 @@ export function LiveSessionBanner({
       <span className="relative min-w-0">
         <span className="block truncate font-display text-sm font-bold">{alias}</span>
         <span className="mt-0.5 block truncate text-[12px] text-white/85">
-          Started {formatLong(session.scheduled_at)} · {session.mode === "online" ? "Online" : "In person"}
+          Started {formatLong(session.scheduled_at)}. {session.mode === "online" ? "Online" : "In person"}
         </span>
       </span>
 

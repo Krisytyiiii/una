@@ -30,15 +30,23 @@ import { AppointmentConfirmDialogs } from "@/components/appointments/Appointment
 import { AppointmentDetailModal } from "@/components/appointments/AppointmentDetailModal";
 import { SessionNotesModal } from "@/components/appointments/SessionNotesModal";
 import { AppointmentsHeader } from "@/components/appointments/AppointmentsHeader";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const EMPTY_APPTS: Appt[] = [];
 const EMPTY_MAP = new Map<string, string>();
 const EMPTY_IDS: string[] = [];
 const EMPTY_COUNSELORS: CounselorOpt[] = [];
 const EMPTY_SLOTS_BY_COUNSELOR = new Map<string, BoardSlot[]>();
-const EMPTY_STATS = { total: 0, pending: 0, assigned: 0, confirmed: 0, completed: 0, unassigned: 0 };
-const EMPTY_KIND = { appointments: 0, followups: 0 };
+const EMPTY_STATS = {
+  total: 0,
+  pending: 0,
+  assigned: 0,
+  confirmed: 0,
+  completed: 0,
+  cancelled: 0,
+  rejected: 0,
+  no_show: 0,
+  unassigned: 0,
+};
 
 /**
  * Shared /appointments — one URL, strict role-aware UI.
@@ -92,9 +100,9 @@ function AppointmentsPageInner() {
     [size]
   );
   const [query, setQuery] = useState("");
-  // Default to active work (pending/assigned/confirmed) so the soonest session
-  // leads the board; completed history stays one status chip away.
-  const [statusFilter, setStatusFilterState] = useState("active");
+  // The board opens on every status (paginated 10 per page). "Active" is one
+  // dropdown pick away for triage-only work.
+  const [statusFilter, setStatusFilterState] = useState("all");
   const [modeFilter, setModeFilterState] = useState("all");
   const [counselorFilter, setCounselorFilterState] = useState("all");
   const [kindFilter, setKindFilterState] = useState<"appointments" | "followups">("appointments");
@@ -104,7 +112,7 @@ function AppointmentsPageInner() {
   const pickKind = useCallback((k: "appointments" | "followups") => { setKindFilterState(k); gotoPage(1); }, [gotoPage]);
   const clearFilters = useCallback(() => {
     setQuery("");
-    setStatusFilterState("active");
+    setStatusFilterState("all");
     setModeFilterState("all");
     setCounselorFilterState("all");
     gotoPage(1);
@@ -177,7 +185,15 @@ function AppointmentsPageInner() {
     );
   }, [rows, extraRows, query, aliases]);
   const stats = board?.stats ?? EMPTY_STATS;
-  const kindCounts = board?.kindCounts ?? EMPTY_KIND;
+
+  // A filter change or a row leaving the queue can leave ?page=2 pointing past
+  // the end (e.g. 5 rows with a size of 10). Snap back to the last real page
+  // so the tab count and the rows on screen always agree.
+  useEffect(() => {
+    if (!board || isPlaceholderData) return;
+    const lastPage = Math.max(1, Math.ceil(board.totalApprox / size));
+    if (page > lastPage) gotoPage(lastPage);
+  }, [board, isPlaceholderData, page, size, gotoPage]);
 
   useEffect(() => { if (isError) toast.error("Couldn't load appointments right now."); }, [isError]);
 
@@ -245,10 +261,24 @@ function AppointmentsPageInner() {
 
   const KIND_PAST: Record<ActionKind, string> = { confirm: "confirmed", complete: "completed", reject: "rejected", "no-show": "no-show", reschedule: "rescheduled" };
   const KIND_TONE: Record<ActionKind, "success" | "error"> = { confirm: "success", complete: "success", reject: "error", "no-show": "error", reschedule: "success" };
-  const notifyHeadsAppt = (appt: Appt, kind: ActionKind, extra?: string) => {
+  const notifyHeadsAppt = (appt: Appt, kind: ActionKind, extra?: string, from?: string) => {
     const alias = appt.student_id ? (aliases.get(appt.student_id) ?? "Student") : "Walk-in";
-    const when = formatWhen(appt.scheduled_at);
-    return notifyStaff(headIds, { type: "appointment", title: `Session ${KIND_PAST[kind]}${extra ? ` — ${extra}` : ""}`, body: `${alias} · ${when}`, link: `/appointments#focus-${appt.id}`, dedupeKey: `appt:${appt.id}:${KIND_PAST[kind]}`, tone: KIND_TONE[kind] });
+    // Structured detail (00082): alias + times, never the student's concern.
+    const payload = {
+      alias,
+      when: appt.scheduled_at,
+      urgent: false,
+      ...(from ? { from, to: appt.scheduled_at } : {}),
+    };
+    return notifyStaff(headIds, {
+      type: "appointment",
+      title: `Session ${KIND_PAST[kind]}${extra ? ` — ${extra}` : ""}`,
+      body: `${alias} · ${formatWhen(appt.scheduled_at)}`,
+      link: `/appointments#focus-${appt.id}`,
+      dedupeKey: `appt:${appt.id}:${KIND_PAST[kind]}`,
+      tone: KIND_TONE[kind],
+      payload,
+    });
   };
 
   // Seed-once key so a late-arriving slots refetch fills the picker without
@@ -259,10 +289,12 @@ function AppointmentsPageInner() {
       const key = `${confirming.kind}:${confirming.appt.id}`;
       if (schedSeedRef.current !== key) {
         schedSeedRef.current = key;
-        // Rescheduling reopens on the current schedule when it still fits
-        // the scope, otherwise the first valid window.
-        const seed =
-          confirming.kind === "reschedule" ? new Date(confirming.appt.scheduled_at) : null;
+        // Prefill from the row's own time. For a pending request that is the
+        // time the student booked (the dialog header shows it as "requested"),
+        // so the counselor starts on the requested slot instead of the first
+        // open window. defaultSchedule still falls back to the first valid
+        // window when that time is outside the slots or already taken.
+        const seed = new Date(confirming.appt.scheduled_at);
         // The row being edited is active, so drop it from the busy list —
         // otherwise reopening a reschedule would hide its own current time.
         const otherBusy = busyWindows.filter((b) => b.id !== confirming.appt.id);
@@ -345,6 +377,24 @@ function AppointmentsPageInner() {
     window.dispatchEvent(new Event("hashchange"));
   }, [loading, board, rows, isCounselor, ensureAppt]);
 
+  // QA 1.9: /appointments#focus-<id> can point at a row the default "active"
+  // filter hides (rejected, cancelled, completed) or an older page, so the
+  // board never renders it and there is nothing to highlight. Resolve the id
+  // and prepend the row before the shared highlighter runs.
+  const focusLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || !board) return;
+    const m = window.location.hash.match(/^#focus-(.+)$/);
+    if (!m) return;
+    let id: string | null = null;
+    try { id = decodeURIComponent(m[1]); } catch { id = null; }
+    if (!id || focusLinkRef.current === id) return;
+    focusLinkRef.current = id;
+    void ensureAppt(id).then((appt) => {
+      if (!appt) toast.info("This item is no longer available.");
+    });
+  }, [loading, board, ensureAppt]);
+
   const runConfirming = async () => {
     if (!confirming || confirmBusyRef.current) return;
     const { appt, kind } = confirming;
@@ -385,7 +435,20 @@ function AppointmentsPageInner() {
       {
         const studentBody = (kind === "confirm" || kind === "reschedule") && meetingUrl ? `${def.doneBody(when)} Join here: ${meetingUrl}` : def.doneBody(when);
         void notifyStudent(appt, def.doneTitle, studentBody, `appt:${appt.id}:${KIND_PAST[kind]}`, KIND_TONE[kind]);
-        void notifyHeadsAppt({ ...appt, scheduled_at: scheduledAt?.toISOString() ?? appt.scheduled_at }, kind);
+        // QA 2.1: a confirmed schedule (new confirm, or moving a confirmed
+        // session) is announced by the 00088 trigger with a /sessions link.
+        // Only queue-only events still fan out from here, so heads never get
+        // two rows for one calendar change.
+        const calendarHandled =
+          kind === "confirm" || (kind === "reschedule" && appt.status === "confirmed");
+        if (!calendarHandled) {
+          void notifyHeadsAppt(
+            { ...appt, scheduled_at: scheduledAt?.toISOString() ?? appt.scheduled_at },
+            kind,
+            undefined,
+            kind === "reschedule" ? appt.scheduled_at : undefined
+          );
+        }
         toast.success(def.doneTitle, { description: def.okBody(when), position: "top-right" });
         // The session just ended — hand the counselor straight to the private
          // record so the note is documented while it's fresh.
@@ -461,7 +524,18 @@ function AppointmentsPageInner() {
       const key = `appt:${appt.id}:assigned:${v ?? "none"}`;
       if (name) void notifyStudent(appt, "Counselor assigned", `${name} will handle your session on ${formatWhen(appt.scheduled_at)}.`, key, "info");
       const alias = appt.student_id ? (aliases.get(appt.student_id) ?? "Student") : "Walk-in";
-      void notifyStaff(headIds, { type: "appointment", title: `Session assigned — ${name ?? "unassigned"}`, body: `${alias} · ${formatWhen(appt.scheduled_at)}`, link: `/appointments#focus-${appt.id}`, dedupeKey: key, tone: "info" });
+      void notifyStaff(headIds, {
+        type: "appointment",
+        title: name ? `Session assigned to ${name}` : "Session unassigned",
+        body: `${alias} · ${formatWhen(appt.scheduled_at)}`,
+        link: `/appointments#focus-${appt.id}`,
+        dedupeKey: key,
+        tone: "info",
+        // 00082: the body is dropped for appointment rows, so the description
+        // ("Session assigned to Dr. X for Client-2000 on …") needs the
+        // structured alias/time instead.
+        payload: { alias, when: appt.scheduled_at, urgent: false },
+      });
 
       // The counselor whose queue just changed must hear about it — the
       // UPDATE trigger deliberately skips staff actors (00043), and the
@@ -487,6 +561,11 @@ function AppointmentsPageInner() {
                 link: `/appointments#focus-${appt.id}`,
                 dedupeKey: `appt:${appt.id}:assigned:${v}`,
                 tone: "info",
+                payload: {
+                  alias: appt.student_id ? (aliases.get(appt.student_id) ?? "Student") : "Walk-in",
+                  when: appt.scheduled_at,
+                  urgent: false,
+                },
               });
             }
             if (prevProfile && prevProfile !== nextProfile) {
@@ -496,6 +575,11 @@ function AppointmentsPageInner() {
                 link: `/appointments#focus-${appt.id}`,
                 dedupeKey: `appt:${appt.id}:unassigned:${previous}`,
                 tone: "info",
+                payload: {
+                  alias: appt.student_id ? (aliases.get(appt.student_id) ?? "Student") : "Walk-in",
+                  when: appt.scheduled_at,
+                  urgent: false,
+                },
               });
             }
           }
@@ -520,24 +604,6 @@ function AppointmentsPageInner() {
     <div className="space-y-4">
       <AppointmentsHeader role={role} canSeeActions={canSeeActions} loading={loading} stats={stats} statusFilter={statusFilter} counselorFilter={counselorFilter} onSelectStatus={pickStatus} onSelectCounselor={pickCounselor} />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={kindFilter} onValueChange={(v) => pickKind(v as "appointments" | "followups")}>
-          <TabsList aria-label="Session type">
-            <TabsTrigger value="appointments">
-              Appointments{!loading && <span className="ml-1.5 opacity-70">({kindCounts.appointments})</span>}
-            </TabsTrigger>
-            <TabsTrigger value="followups">
-              Follow-up sessions{!loading && <span className="ml-1.5 opacity-70">({kindCounts.followups})</span>}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <p className="hidden text-[11.5px] font-medium text-ink-faint sm:block">
-          {kindFilter === "appointments"
-            ? "Requests and scheduled sessions — assign, confirm, then close."
-            : "Follow-ups minted from a completed session's private notes."}
-        </p>
-      </div>
-
       <Card className="overflow-hidden p-0">
         <AppointmentsBoard
           visible={visible} loading={tableLoading}
@@ -551,9 +617,18 @@ function AppointmentsPageInner() {
           busyId={busyId} canAssign={canAssign} canReject={canReject} isCounselor={isCounselor} canSeeActions={canSeeActions}
           counselorName={counselorName} openMenuKey={openMenuKey} setOpenMenuKey={setOpenMenuKey}
           onAssign={handleAssign} onDetail={setDetail} onConfirming={setConfirming}
-          onNotes={setNotesAppt} onClearFilters={clearFilters} kindFilter={kindFilter}
+          onNotes={setNotesAppt} onClearFilters={clearFilters}
+          kindFilter={kindFilter} setKindFilter={pickKind}
           page={page} size={size} totalApprox={board?.totalApprox ?? 0} hasMore={board?.hasMore ?? false}
-          statusCounts={{ pending: stats.pending, assigned: stats.assigned, confirmed: stats.confirmed, completed: stats.completed }}
+          statusCounts={{
+            pending: stats.pending,
+            assigned: stats.assigned,
+            confirmed: stats.confirmed,
+            completed: stats.completed,
+            cancelled: stats.cancelled,
+            rejected: stats.rejected,
+            no_show: stats.no_show,
+          }}
           onPageChange={(p) => gotoPage(p)}
         />
       </Card>

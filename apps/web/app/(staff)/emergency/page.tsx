@@ -8,20 +8,17 @@ import { toast } from "sonner";
 import {
   AlertOctagon,
   ArrowRight,
-  Check,
-  ChevronRight,
   Clock,
   Eye,
-  FileCheck2,
   FileText,
+  ImagePlus,
   Loader2,
-  Lock,
   ScrollText,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Timer,
-  UserSearch,
+  X,
 } from "lucide-react";
 import { breakGlassSchema, type BreakGlassInput } from "@dorsu/shared-schemas";
 import { createClient } from "@/lib/supabase/client";
@@ -30,9 +27,9 @@ import {
   useEmergencyBoard,
   type EmergencyBoardData,
 } from "@/lib/hooks/use-emergency-board";
+import { SIDEBAR_COUNTS_KEY } from "@/lib/hooks/use-sidebar-counts";
 import {
   clearStoredGrant,
-  fmtLeft,
   isUnexpiredGrant,
   loadStoredGrant,
   saveStoredGrant,
@@ -42,6 +39,15 @@ import { Button, Card, FieldError, Textarea } from "@/components/ui/primitives";
 import { Dropdown } from "@/components/shared/dropdown";
 import { GrantBanner } from "@/components/emergency/grant-banner";
 import { IdentityCard, type EmergencyIdentity as Identity } from "@/components/emergency/identity-card";
+import { BreakGlassProof } from "@/components/security/BreakGlassProof";
+import {
+  breakGlassAttachmentsKey,
+  MAX_PROOF_IMAGES,
+  proofValidationError,
+  uploadBreakGlassAttachment,
+  useBreakGlassAttachments,
+  type BreakGlassAttachment,
+} from "@/lib/hooks/use-break-glass-attachments";
 import { notifyStaff } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +63,9 @@ const JUSTIFICATION_TEMPLATES = [
 
 const EMPTY_STUDENTS: { id: string; label: string; alias: string }[] = [];
 const EMPTY_IDS: string[] = [];
+const EMPTY_PROOF: BreakGlassAttachment[] = [];
+
+type ProofDraft = { file: File; url: string };
 
 /**
  * Shared /emergency — break-glass anonymity override for authorized
@@ -74,17 +83,16 @@ export default function EmergencyPage() {
   const headIds = board?.headIds ?? EMPTY_IDS;
   const loading = isLoading && !board;
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
-  // Restore the last unexpired grant instantly so a full page refresh never
-  // flashes back to an empty form while the board refetches.
-  const [studentPick, setStudentPick] = useState(() => loadStoredGrant()?.studentId ?? "");
-  const [grant, setGrant] = useState<Grant | null>(() => {
-    const s = loadStoredGrant();
-    return s
-      ? { studentId: s.studentId, alias: s.alias, expiresAt: s.expiresAt, logId: s.logId, reviewed: s.reviewed }
-      : null;
-  });
+  // Restore the last unexpired grant AFTER mount, never during the first render.
+  // localStorage only exists in the browser, so reading it in a state
+  // initializer made the hydrating client markup differ from the server HTML
+  // (React hydration error) whenever a grant was still stored.
+  const [studentPick, setStudentPick] = useState("");
+  const [grant, setGrant] = useState<Grant | null>(null);
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [busy, setBusy] = useState(false);
+  const [proofFiles, setProofFiles] = useState<ProofDraft[]>([]);
+  const [uploadingProof, setUploadingProof] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [checking, setChecking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -97,10 +105,87 @@ export default function EmergencyPage() {
   });
   const justification = watch("justification") ?? "";
   const justificationLen = justification.trim().length;
+  // 00091 — proof images already registered on this access event (own uploads
+  // or, for the head, any event). RLS scopes the read.
+  const { data: grantProof = EMPTY_PROOF } = useBreakGlassAttachments(grant?.logId ?? null);
+
+  const releaseProofDrafts = (drafts: ProofDraft[]) => {
+    drafts.forEach((d) => URL.revokeObjectURL(d.url));
+  };
+
+  /** Queue local screenshots for the next submission (validated + previewed). */
+  const addProofFiles = (files: FileList | null) => {
+    if (!files?.length) return;
+    const next = [...proofFiles];
+    for (const file of Array.from(files)) {
+      if (next.length >= MAX_PROOF_IMAGES) {
+        toast.error(`Up to ${MAX_PROOF_IMAGES} proof images per access event.`);
+        break;
+      }
+      const problem = proofValidationError(file);
+      if (problem) {
+        toast.error(problem);
+        continue;
+      }
+      next.push({ file, url: URL.createObjectURL(file) });
+    }
+    setProofFiles(next);
+  };
+
+  const removeProofFile = (index: number) => {
+    setProofFiles((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  /** Upload + register proof on the live grant (retry path before review). */
+  const addProofToGrant = async (files: FileList | null) => {
+    if (!grant || !files?.length) return;
+    const room = MAX_PROOF_IMAGES - grantProof.length;
+    if (room <= 0) return;
+    setUploadingProof(true);
+    const supabase = createClient();
+    let added = 0;
+    let failed = 0;
+    for (const file of Array.from(files).slice(0, room)) {
+      const problem = proofValidationError(file);
+      if (problem) {
+        toast.error(problem);
+        continue;
+      }
+      try {
+        await uploadBreakGlassAttachment(supabase, grant.logId, file);
+        added += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    if (added) void qc.invalidateQueries({ queryKey: breakGlassAttachmentsKey(grant.logId) });
+    if (failed) toast.error(`${failed} proof image${failed === 1 ? "" : "s"} couldn't be attached — try again.`);
+    else if (added) toast.success(`${added} proof image${added === 1 ? "" : "s"} attached.`);
+    setUploadingProof(false);
+  };
 
   useEffect(() => {
     if (isError) toast.error("Couldn't load emergency access right now.");
   }, [isError]);
+
+  // Bring back the last unexpired grant once we're on the client, so a full
+  // refresh keeps the waiting state without breaking hydration.
+  useEffect(() => {
+    const s = loadStoredGrant();
+    if (!s) return;
+    setGrant({
+      studentId: s.studentId,
+      alias: s.alias,
+      expiresAt: s.expiresAt,
+      logId: s.logId,
+      reviewed: s.reviewed,
+    });
+    setStudentPick((prev) => prev || s.studentId);
+  }, []);
 
   // Reconcile the local grant with the server board. The DB row is the source
   // of truth, but an unexpired local grant (e.g. just logged, waiting for
@@ -215,18 +300,43 @@ export default function EmergencyPage() {
       reset();
       setFormOpen(false);
       setStudentPick(v.studentId);
+
+      // 00091 — upload the queued proof images, then register each one. The
+      // access is already logged, so a failed image never blocks the crisis
+      // flow; the counselor can retry from the active grant until review.
+      const drafts = proofFiles;
+      const supabase = createClient();
+      let attached = 0;
+      let failed = 0;
+      for (const draft of drafts) {
+        try {
+          await uploadBreakGlassAttachment(supabase, row.id, draft.file);
+          attached += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      releaseProofDrafts(drafts);
+      setProofFiles([]);
+      if (attached) void qc.invalidateQueries({ queryKey: breakGlassAttachmentsKey(row.id) });
+
       toast.success(
         role === "counselor"
           ? "Emergency access logged — waiting for head review before the identity can be revealed."
           : "Emergency access logged — 30-minute grant open."
       );
+      if (failed) {
+        toast.error(
+          `${failed} proof image${failed === 1 ? "" : "s"} couldn't be attached — add ${failed === 1 ? "it" : "them"} from the active grant.`
+        );
+      }
       // Fire-and-forget: heads review from /security; the grant itself is
       // already persisted above. Body carries ids only, never identity.
       void notifyStaff(headIds.filter((id) => id !== me), {
         type: "system",
         title: "Emergency access logged",
         body: `${myName} opened a restricted record with justification on file.`,
-        link: "/security",
+        link: `/security?event=${row.id}`,
         dedupeKey: `breakglass:${row.id}:logged`,
         tone: "info",
       });
@@ -254,6 +364,13 @@ export default function EmergencyPage() {
         throw new Error(json?.error ?? "Couldn't reveal that identity.");
       }
       setIdentity(json?.identity ?? null);
+      // Reveal ends the flow, so the sidebar's Emergency badge must drop now
+      // rather than waiting for the next realtime tick or the 30-minute
+      // expiry (00090).
+      void qc.invalidateQueries({ queryKey: [...SIDEBAR_COUNTS_KEY] });
+      // The reveal also retires the alias (00095), so the picker/queue must
+      // refetch instead of showing a value the accessor just tied to identity.
+      void qc.invalidateQueries({ queryKey: [...EMERGENCY_BOARD_KEY] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't reveal that identity.");
     } finally {
@@ -294,6 +411,9 @@ export default function EmergencyPage() {
           prev?.grant ? { ...prev, grant: { ...prev.grant, logId: g.id, reviewed: true, expiresAt: g.expires_at } } : prev
         );
         toast.success("Head review complete — you may now reveal the identity.");
+        // The queue state changed (urgent → ready), so refresh the sidebar
+        // counters; the count itself stays until the reveal (00090).
+        void qc.invalidateQueries({ queryKey: [...SIDEBAR_COUNTS_KEY] });
         return true;
       }
       return false;
@@ -321,7 +441,7 @@ export default function EmergencyPage() {
 
   if (!loading && (!role || !["counselor", "guidance_head"].includes(role))) {
     return (
-      <div className="space-y-4">
+      <div className="mx-auto w-full max-w-2xl space-y-4">
         <h1 className="font-display text-2xl font-bold">Emergency access</h1>
         <Card><p className="text-sm text-ink-muted">Only counselors and the guidance head can open emergency access.</p></Card>
       </div>
@@ -329,408 +449,298 @@ export default function EmergencyPage() {
   }
 
   const isHead = role === "guidance_head";
-  // The head's own logs bypass review; counselors wait for it.
-  const reviewed = !!grant && (grant.reviewed || isHead);
-  const picked = students.find((s) => s.id === studentPick) ?? null;
   const formVisible = !grant || formOpen;
-
   const hideIdentity = () => setIdentity(null);
 
-  const scrollTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  // The three-step rail is the page's mental model: log → review → reveal.
-  const steps: {
-    n: number;
-    label: string;
-    hint: string;
-    state: "done" | "active" | "idle";
-    target: string;
-    icon: typeof Clock;
-  }[] = [
-    {
-      n: 1,
-      label: "Log access",
-      hint: grant ? "Justification on file" : "Pick a student + reason",
-      state: grant ? "done" : "active",
-      target: "log-access",
-      icon: FileText,
-    },
-    {
-      n: 2,
-      label: isHead ? "Review" : "Head review",
-      hint: !grant ? "Opens with a log" : reviewed ? "Reviewed" : "Waiting on the head",
-      state: !grant ? "idle" : reviewed ? "done" : "active",
-      target: grant ? "active-grant" : "log-access",
-      icon: FileCheck2,
-    },
-    {
-      n: 3,
-      label: "Reveal identity",
-      hint: identity ? "Identity on screen" : !grant ? "Needs an active grant" : !reviewed ? "Locked until reviewed" : "Ready",
-      state: identity ? "done" : reviewed ? "active" : "idle",
-      target: identity ? "identity-panel" : grant ? "active-grant" : "log-access",
-      icon: Eye,
-    },
-  ];
-
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      {/* Hero — crisis framing, live window state, and the step rail. */}
-      <section className="relative overflow-hidden rounded-2xl border border-red-200 bg-gradient-to-br from-white via-cream to-red-50 p-5 shadow-card sm:p-6">
-        <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-red-200/40 blur-2xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-24 right-32 h-48 w-48 rounded-full bg-accent-200/25 blur-2xl" />
+    <div className="mx-auto w-full max-w-2xl space-y-4">
+      <header>
+        <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.2em] text-red-700">
+          <AlertOctagon className="h-3.5 w-3.5" aria-hidden />
+          Crisis protocol
+        </p>
+        <h1 className="mt-1.5 font-display text-2xl font-bold text-ink">Emergency access</h1>
+        <p className="mt-1 max-w-[560px] text-[13px] leading-relaxed text-ink-muted">
+          Crisis only. Opens a 30-minute identity reveal for one student. Every log and reveal is
+          audited under your name and reviewed by the head.
+        </p>
+      </header>
 
-        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.2em] text-red-700">
-              <AlertOctagon className="h-3.5 w-3.5" aria-hidden />
-              Crisis protocol
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">Emergency access</h1>
-              <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-red-700">
-                <ShieldAlert className="h-3 w-3" aria-hidden />
-                {isHead ? "Guidance head" : "Counselor view"}
-              </span>
-            </div>
-            <p className="mt-1.5 max-w-[600px] text-[13px] leading-relaxed text-ink-muted">
-              Crisis only. Logging access lifts anonymity for one student for{" "}
-              <span className="font-bold text-ink">30 minutes</span>. Every log and every reveal is
-              audit-logged under your name and reviewed by the head.
-            </p>
-          </div>
-
-          {/* Live window state — the one number that matters right now. */}
-          <div
-            className={cn(
-              "shrink-0 self-start rounded-xl border px-4 py-3 shadow-card backdrop-blur",
-              grant ? "border-red-200 bg-white/90" : "border-white/70 bg-white/70"
-            )}
-            role={grant ? "timer" : undefined}
-            aria-live="off"
-          >
-            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-ink-faint">
-              {grant ? <Timer className="h-3 w-3 text-red-600" aria-hidden /> : <Lock className="h-3 w-3" aria-hidden />}
-              Grant window
-            </p>
-            {grant ? (
-              <>
-                <p
-                  className={cn(
-                    "mt-1 font-mono text-2xl font-bold leading-none tabular-nums",
-                    msLeft <= 5 * 60 * 1000 ? "text-red-700" : "text-ink"
-                  )}
-                >
-                  {fmtLeft(msLeft)}
-                </p>
-                <p className="mt-1 max-w-[160px] truncate text-[11px] font-semibold text-ink-muted">
-                  {grant.alias} · {reviewed ? "reviewed" : "awaiting review"}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="mt-1 text-[15px] font-bold leading-tight text-ink">None open</p>
-                <p className="mt-1 text-[11px] font-medium text-ink-faint">Log access to start the 30-minute clock.</p>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Step rail — click a step to jump to the card that handles it. */}
-        <div className="relative mt-5 grid gap-2 sm:grid-cols-3">
-          {steps.map((s, i) => (
-            <button
-              key={s.n}
-              type="button"
-              onClick={() => scrollTo(s.target)}
-              className={cn(
-                "group flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left shadow-card transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400",
-                s.state === "done"
-                  ? "border-emerald-200 bg-emerald-50/80"
-                  : s.state === "active"
-                    ? "border-red-300 bg-white ring-1 ring-red-200"
-                    : "border-white/70 bg-white/60 hover:border-ink/15"
-              )}
-            >
-              <span
-                className={cn(
-                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold",
-                  s.state === "done"
-                    ? "bg-emerald-600 text-white"
-                    : s.state === "active"
-                      ? "bg-red-600 text-white"
-                      : "bg-ink/10 text-ink-muted"
-                )}
-              >
-                {s.state === "done" ? <Check className="h-3.5 w-3.5" aria-hidden /> : s.n}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 text-[12.5px] font-bold text-ink">
-                  <s.icon className="h-3.5 w-3.5 text-ink-faint" aria-hidden />
-                  {s.label}
-                </span>
-                <span className="mt-0.5 block truncate text-[10.5px] font-medium text-ink-faint">{s.hint}</span>
-              </span>
-              {i < steps.length - 1 && (
-                <ChevronRight className="hidden h-4 w-4 shrink-0 text-ink-faint sm:block" aria-hidden />
-              )}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-        {/* Main flow */}
-        <div className="space-y-4">
-          {/* Step 1 — log access (collapses to a summary while a grant is live) */}
-          <Card id="log-access" className="scroll-mt-24 p-5">
-            {!formVisible ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                    <Check className="h-4 w-4" aria-hidden />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="font-display text-base font-bold text-ink">1 · Access logged</h2>
-                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">
-                      Grant open for <span className="font-bold text-ink">{grant?.alias}</span>. Log another
-                      access only if a <em>different</em> student needs one.
-                    </p>
-                  </div>
-                </div>
-                <Button variant="outline" size="sm" onClick={() => setFormOpen(true)} className="gap-1.5">
-                  <FileText className="h-3.5 w-3.5" aria-hidden />
-                  Log new access
-                </Button>
-              </div>
-            ) : (
-              <>
+      {grant && (
+        <GrantBanner grant={grant} msLeft={msLeft}>
+          <div className="space-y-3">
+            {/* 00091 — attached proof, plus a retry path while the event is
+                still unreviewed and inside the grant window. */}
+            {(grantProof.length > 0 || (!grant.reviewed && msLeft > 0)) && (
+              <div className="rounded-lg border border-ink/10 bg-cream/40 px-3.5 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white">
-                      1
-                    </span>
-                    Log emergency access
-                  </h2>
-                  <p className="flex items-center gap-1 text-[11px] font-medium text-ink-faint">
-                    <Clock className="h-3 w-3" aria-hidden />
-                    Opens a 30-minute window
+                  <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
+                    <ImagePlus className="h-3.5 w-3.5 text-primary-600" aria-hidden />
+                    Proof of need
+                    {grantProof.length > 0 && (
+                      <span className="rounded-full bg-primary-100 px-1.5 text-[10.5px] font-bold text-primary-700">
+                        {grantProof.length}
+                      </span>
+                    )}
+                  </p>
+                  {!grant.reviewed && msLeft > 0 && grantProof.length < MAX_PROOF_IMAGES && (
+                    <label
+                      className={cn(
+                        "inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-ink/15 bg-white px-2.5 text-[11.5px] font-bold text-ink-soft transition hover:border-primary-300 hover:text-primary-700 focus-within:ring-2 focus-within:ring-primary-400",
+                        uploadingProof && "pointer-events-none opacity-60"
+                      )}
+                    >
+                      {uploadingProof ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                      ) : (
+                        <ImagePlus className="h-3 w-3" aria-hidden />
+                      )}
+                      {uploadingProof ? "Adding…" : "Add proof"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        multiple
+                        disabled={uploadingProof}
+                        className="sr-only"
+                        onChange={(e) => {
+                          void addProofToGrant(e.target.files);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                {grantProof.length > 0 ? (
+                  <BreakGlassProof attachments={grantProof} />
+                ) : (
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
+                    No screenshots attached. Add the faculty message or report that prompted this access.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!identity ? (
+              needsReview ? (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
+                    <div>
+                      <p className="text-[13px] font-bold text-amber-900">Waiting for head review</p>
+                      <p className="mt-0.5 text-[12.5px] leading-relaxed text-amber-800">
+                        Your access is logged and the guidance head has been notified. Reveal unlocks here
+                        automatically once they review it — this page re-checks every 15 seconds.
+                      </p>
+                    </div>
+                  </div>
+                  <Button size="sm" variant="outline" disabled={checking} onClick={() => void checkReview()} className="gap-2">
+                    {checking ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    ) : (
+                      <Timer className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {checking ? "Checking…" : "Check review status"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden />
+                    <div>
+                      <p className="text-[13px] font-bold text-emerald-900">
+                        {isHead ? "Grant ready" : "Head review complete"}
+                      </p>
+                      <p className="mt-0.5 text-[12.5px] leading-relaxed text-emerald-800">
+                        Resolving the real identity writes a second audit row tied to you. Only proceed if
+                        the crisis requires it.
+                      </p>
+                    </div>
+                  </div>
+                  {/* `void` keeps Button's async auto-spinner off — this
+                      button renders its own so only one spinner shows. */}
+                  <Button size="sm" variant="danger" disabled={revealing} onClick={() => void reveal()} className="gap-2">
+                    {revealing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {revealing ? "Resolving…" : "Reveal identity"}
+                    {!revealing && <ArrowRight className="h-3.5 w-3.5" aria-hidden />}
+                  </Button>
+                </div>
+              )
+            ) : (
+              <IdentityCard identity={identity} onHide={hideIdentity} />
+            )}
+          </div>
+        </GrantBanner>
+      )}
+
+      {formVisible ? (
+        <Card id="log-access" className="scroll-mt-24 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-ink">Log emergency access</h2>
+            <p className="flex items-center gap-1 text-[11px] font-medium text-ink-faint">
+              <Clock className="h-3 w-3" aria-hidden />
+              30-minute window
+            </p>
+          </div>
+
+          {loading ? (
+            <div className="animate-pulse space-y-3 pt-3" aria-hidden>
+              <div className="h-10 rounded-lg bg-ink/10" />
+              <div className="h-20 rounded-lg bg-ink/10" />
+            </div>
+          ) : (
+            <form className="mt-3 space-y-4" onSubmit={logAccess}>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-ink-muted">Student (shown by alias)</label>
+                <Dropdown
+                  menuKey="emergency-student"
+                  openMenuKey={openMenuKey}
+                  onOpenChange={setOpenMenuKey}
+                  value={studentPick}
+                  onChange={(val) => {
+                    setStudentPick(val);
+                    setValue("studentId", val, { shouldValidate: true });
+                  }}
+                  ariaLabel="Student for emergency access"
+                  options={students.map((s) => ({ value: s.id, label: s.label }))}
+                />
+                <FieldError message={formState.errors.studentId?.message} />
+                {role === "counselor" && (
+                  <p className="mt-1.5 text-[11px] font-medium leading-relaxed text-ink-faint">
+                    {students.length
+                      ? "Only students from your assigned appointments and referrals appear here."
+                      : "No students on your caseload yet — emergency access unlocks once you have an assigned appointment or referral."}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-ink-muted">Emergency justification (min 20 chars)</label>
+                  <span
+                    className={cn(
+                      "font-mono text-[11px] font-bold tabular-nums",
+                      justificationLen >= 20 ? "text-emerald-600" : "text-ink-faint"
+                    )}
+                  >
+                    {justificationLen}/20
+                  </span>
+                </div>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {JUSTIFICATION_TEMPLATES.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setValue("justification", t, { shouldValidate: true, shouldDirty: true })}
+                      className="inline-flex items-center gap-1 rounded-full border border-ink/10 bg-cream/60 px-2.5 py-1 text-[11px] font-semibold text-ink-soft transition hover:border-primary-300 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+                    >
+                      <Sparkles className="h-3 w-3 text-primary-500" aria-hidden />
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <Textarea
+                  rows={3}
+                  placeholder="Why must this student's identity be revealed right now?"
+                  {...register("justification")}
+                />
+                <FieldError message={formState.errors.justification?.message} />
+              </div>
+
+              {/* 00091 — proof of need: screenshots that justify the emergency.
+                  Collapsed by default so the form stays calm; stored privately,
+                  readable only by this counselor and the head. */}
+              <details className="rounded-lg border border-ink/10 bg-cream/40 px-3.5 py-2.5">
+                <summary className="cursor-pointer text-xs font-bold text-ink-muted">
+                  Proof of need{" "}
+                  <span className="font-medium text-ink-faint">
+                    (optional{proofFiles.length ? ` · ${proofFiles.length}/${MAX_PROOF_IMAGES}` : ""})
+                  </span>
+                </summary>
+
+                <div className="mt-3">
+                  {proofFiles.length > 0 && (
+                    <ul className="mb-2 flex flex-wrap gap-2">
+                      {proofFiles.map((p, i) => (
+                        <li key={p.url} className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview */}
+                          <img
+                            src={p.url}
+                            alt={`Proof preview ${i + 1}`}
+                            className="h-16 w-16 rounded-lg border border-ink/10 object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeProofFile(i)}
+                            aria-label={`Remove proof image ${i + 1}`}
+                            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-white shadow transition hover:bg-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                          >
+                            <X className="h-3 w-3" aria-hidden />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {proofFiles.length < MAX_PROOF_IMAGES && (
+                    <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-ink/20 bg-white px-3 text-[12px] font-bold text-ink-soft transition hover:border-primary-300 hover:text-primary-700 focus-within:ring-2 focus-within:ring-primary-400">
+                      <ImagePlus className="h-3.5 w-3.5" aria-hidden />
+                      Add screenshot
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        multiple
+                        className="sr-only"
+                        onChange={(e) => {
+                          addProofFiles(e.target.files);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  <p className="mt-1.5 text-[11px] font-medium leading-relaxed text-ink-faint">
+                    JPG or PNG, under 5MB each. Stored privately — only you and the guidance head can open
+                    them, and they can&apos;t be removed once uploaded.
                   </p>
                 </div>
+              </details>
 
-                {loading ? (
-                  <div className="animate-pulse space-y-3 pt-3" aria-hidden>
-                    <div className="h-10 rounded-lg bg-ink/10" />
-                    <div className="h-20 rounded-lg bg-ink/10" />
-                  </div>
-                ) : (
-                  <form className="mt-3 space-y-4" onSubmit={logAccess}>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-ink-muted">Student (shown by alias)</label>
-                      <Dropdown
-                        menuKey="emergency-student"
-                        openMenuKey={openMenuKey}
-                        onOpenChange={setOpenMenuKey}
-                        value={studentPick}
-                        onChange={(val) => {
-                          setStudentPick(val);
-                          setValue("studentId", val, { shouldValidate: true });
-                        }}
-                        ariaLabel="Student for emergency access"
-                        options={students.map((s) => ({ value: s.id, label: s.label }))}
-                      />
-                      <FieldError message={formState.errors.studentId?.message} />
-                      {picked && (
-                        <div className="mt-2 flex items-center gap-2 rounded-lg border border-primary-100 bg-blue-50/60 px-3 py-2">
-                          <UserSearch className="h-3.5 w-3.5 shrink-0 text-primary-600" aria-hidden />
-                          <p className="min-w-0 truncate text-[12px] font-semibold text-ink">
-                            {picked.alias}
-                            <span className="ml-1.5 font-medium text-ink-muted">— identity stays hidden until reveal.</span>
-                          </p>
-                        </div>
-                      )}
-                      {role === "counselor" && (
-                        <p className="mt-1.5 text-[11px] font-medium leading-relaxed text-ink-faint">
-                          {students.length
-                            ? "Only students from your assigned appointments and referrals appear here."
-                            : "No students on your caseload yet — emergency access unlocks once you have an assigned appointment or referral."}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="block text-xs font-bold text-ink-muted">Emergency justification (min 20 chars)</label>
-                        <span
-                          className={cn(
-                            "font-mono text-[11px] font-bold tabular-nums",
-                            justificationLen >= 20 ? "text-emerald-600" : "text-ink-faint"
-                          )}
-                        >
-                          {justificationLen}/20
-                        </span>
-                      </div>
-                      <div className="mb-2 flex flex-wrap gap-1.5">
-                        {JUSTIFICATION_TEMPLATES.map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => setValue("justification", t, { shouldValidate: true, shouldDirty: true })}
-                            className="inline-flex items-center gap-1 rounded-full border border-ink/10 bg-cream/60 px-2.5 py-1 text-[11px] font-semibold text-ink-soft transition hover:border-primary-300 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
-                          >
-                            <Sparkles className="h-3 w-3 text-primary-500" aria-hidden />
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                      <Textarea
-                        rows={3}
-                        placeholder="Why must this student's identity be revealed right now?"
-                        {...register("justification")}
-                      />
-                      <FieldError message={formState.errors.justification?.message} />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/5 pt-3">
-                      <p className="flex items-start gap-1.5 text-[11px] font-medium text-ink-faint">
-                        <ScrollText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                        Your name and reason are written to the audit log.
-                      </p>
-                      <div className="flex items-center gap-2">
-                        {grant && (
-                          <Button type="button" size="sm" variant="ghost" onClick={() => setFormOpen(false)}>
-                            Cancel
-                          </Button>
-                        )}
-                        <Button disabled={busy} className="gap-2">
-                          {busy ? (
-                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                          ) : (
-                            <ShieldAlert className="h-4 w-4" aria-hidden />
-                          )}
-                          {busy ? "Logging…" : "Log emergency access"}
-                        </Button>
-                      </div>
-                    </div>
-                  </form>
-                )}
-              </>
-            )}
-          </Card>
-
-          {/* Step 2 — grant + review gate + reveal */}
-          {grant && (
-            <GrantBanner grant={grant} msLeft={msLeft}>
-              {!identity ? (
-                needsReview ? (
-                  <div className="space-y-3">
-                    <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
-                      <div>
-                        <p className="text-[13px] font-bold text-amber-900">Waiting for head review</p>
-                        <p className="mt-0.5 text-[12.5px] leading-relaxed text-amber-800">
-                          Your access is logged and the guidance head has been notified. Reveal unlocks here
-                          automatically once they review it — this page re-checks every 15 seconds.
-                        </p>
-                      </div>
-                    </div>
-                    <Button size="sm" variant="outline" disabled={checking} onClick={() => void checkReview()} className="gap-2">
-                      {checking ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                      ) : (
-                        <Timer className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {checking ? "Checking…" : "Check review status"}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/5 pt-3">
+                <p className="flex items-start gap-1.5 text-[11px] font-medium text-ink-faint">
+                  <ScrollText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                  Logged to the audit trail under your name.
+                </p>
+                <div className="flex items-center gap-2">
+                  {grant && (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setFormOpen(false)}>
+                      Cancel
                     </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden />
-                      <div>
-                        <p className="text-[13px] font-bold text-emerald-900">
-                          {isHead ? "Grant ready" : "Head review complete"}
-                        </p>
-                        <p className="mt-0.5 text-[12.5px] leading-relaxed text-emerald-800">
-                          Resolving the real identity writes a second audit row tied to you. Only proceed if
-                          the crisis requires it.
-                        </p>
-                      </div>
-                    </div>
-                    {/* `void` keeps Button's async auto-spinner off — this
-                        button renders its own so only one spinner shows. */}
-                    <Button size="sm" variant="danger" disabled={revealing} onClick={() => void reveal()} className="gap-2">
-                      {revealing ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      {revealing ? "Resolving…" : "Reveal identity"}
-                      {!revealing && <ArrowRight className="h-3.5 w-3.5" aria-hidden />}
-                    </Button>
-                  </div>
-                )
-              ) : (
-                <IdentityCard identity={identity} onHide={hideIdentity} />
-              )}
-            </GrantBanner>
+                  )}
+                  <Button disabled={busy} className="gap-2">
+                    {busy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    ) : (
+                      <ShieldAlert className="h-4 w-4" aria-hidden />
+                    )}
+                    {busy ? "Logging…" : "Log emergency access"}
+                  </Button>
+                </div>
+              </div>
+            </form>
           )}
-
-          {!grant && !loading && (
-            <Card className="flex items-start gap-3 border-amber-200 bg-amber-50/50 p-4">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
-              <p className="text-[12.5px] leading-relaxed text-amber-900">
-                No active grant. Breaking anonymity on a suspected emergency is logged; routine record
-                access follows normal staff permissions instead.
-              </p>
-            </Card>
-          )}
+        </Card>
+      ) : (
+        <div className="flex justify-center">
+          <Button variant="ghost" size="sm" onClick={() => setFormOpen(true)} className="gap-1.5 text-ink-muted">
+            <FileText className="h-3.5 w-3.5" aria-hidden />
+            Log access for a different student
+          </Button>
         </div>
-
-        {/* Right rail — protocol reminder + audit expectations */}
-        <aside className="space-y-4 lg:sticky lg:top-4">
-          <Card className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
-              <ShieldCheck className="h-4 w-4 text-primary-600" aria-hidden />
-              How break-glass works
-            </h2>
-            <ol className="mt-3 space-y-3">
-              {[
-                { icon: FileText, title: "Log the access", body: "Pick the student and write a real justification — it is stored with your name." },
-                { icon: FileCheck2, title: "Head reviews it", body: "A guidance head is notified and reviews the log from /security. Counselors can't skip this." },
-                { icon: Eye, title: "Reveal, then close", body: "Revealing writes a second audit row. The window closes on its own after 30 minutes." },
-              ].map((s) => (
-                <li key={s.title} className="flex items-start gap-2.5">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-primary-700 ring-1 ring-blue-100">
-                    <s.icon className="h-3.5 w-3.5" aria-hidden />
-                  </span>
-                  <div>
-                    <p className="text-[12.5px] font-bold text-ink">{s.title}</p>
-                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-muted">{s.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </Card>
-
-          <Card className="border-red-100 p-5">
-            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-ink">
-              <ScrollText className="h-4 w-4 text-red-600" aria-hidden />
-              Audit trail
-            </h2>
-            <ul className="mt-2.5 space-y-1.5 text-[11.5px] leading-relaxed text-ink-muted">
-              <li>· Log and reveal each create a row under your name.</li>
-              <li>· Notifications carry no names, aliases, or reasons.</li>
-              <li>· The head can review every event from /security.</li>
-            </ul>
-            <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-800">
-              Emergency use only. Routine curiosity is a policy violation.
-            </p>
-          </Card>
-        </aside>
-      </div>
+      )}
     </div>
   );
 }

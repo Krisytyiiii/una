@@ -435,7 +435,7 @@ Checks, in order:
 4. for a counselor only, `reviewed_at` is set (head review);
 5. for a counselor only, the student is still on their caseload.
 
-On success it reads identity with the service-role client, writes `audit_logs` with `action = 'break_glass.reveal'` and the grant id, and returns:
+On success it reads identity with the service-role client, writes `audit_logs` with `action = 'break_glass.reveal'` and the grant id, retires the student's alias (`rotate_student_alias`, `00095`, best-effort — a failed rotation never blocks the reveal), and returns:
 
 ```json
 {
@@ -448,11 +448,14 @@ On success it reads identity with the service-role client, writes `audit_logs` w
     "yearLevel": "...",
     "college": "...",
     "contactNo": "...",
-    "alias": "Client-4821"
+    "alias": "Client-4821",
+    "aliasRetired": true
   },
   "expiresAt": "..."
 }
 ```
+
+`alias` is the alias that was current at reveal time; when `aliasRetired` is `true` it has just been replaced, and the new alias is deliberately not returned, so the accessor cannot attach it to the identity.
 
 `403` messages are intentionally distinct ("No active emergency grant", "Waiting for head review", "Only students from your assigned appointments...") so the UI can guide the user without leaking whether a student exists. `404` means the grant pointed at a missing student.
 
@@ -570,7 +573,18 @@ The migrations define **37** `public` functions. They fall into five groups.
 | `lookup_student_for_referral(student_no)` | Exact faculty lookup, no browse. | `00069` |
 | `counselor_directory()` | Counselor names/specializations for faculty chat. | `00049`, `00074` |
 
-### 14.3 Clinical record
+### 14.3 Student-shared identity
+
+The student opts in per booking and per chat (`00096`); both flags default to false, and the resolvers re-check that the caller is the counterpart on that exact row.
+
+| Function | Purpose | Migration |
+|---|---|---|
+| `set_appointment_identity_shared(appointment_id, shared)` | Student toggles sharing for their own booking. | `00096` |
+| `set_thread_identity_shared(thread_id, shared)` | Student toggles sharing for their own thread. | `00096` |
+| `get_appointment_identity(appointment_id)` | Name/contact for the session's counselor or the head, only when shared. | `00096` |
+| `get_thread_identity(thread_id)` | Name/contact for the thread's counselor or the head, only when shared. | `00096` |
+
+### 14.4 Clinical record
 
 | Function | Purpose | Migration |
 |---|---|---|
@@ -578,7 +592,7 @@ The migrations define **37** `public` functions. They fall into five groups.
 | `get_student_record_counts(student_id)` | Counts for the record. | `00070` |
 | `get_student_timeline(student_id, ...)` | Month-grouped timeline. | `00070` |
 
-### 14.4 Analytics
+### 14.5 Analytics
 
 | Function | Purpose | Migration |
 |---|---|---|
@@ -589,7 +603,7 @@ The migrations define **37** `public` functions. They fall into five groups.
 | `head_data_quality()` | Completeness metrics. | `00071` |
 | `head_report_digest(...)` | Stored digest payload. | `00071` |
 
-### 14.5 Workflow, audit, and scheduling
+### 14.6 Workflow, audit, and scheduling
 
 | Function | Purpose | Migration |
 |---|---|---|

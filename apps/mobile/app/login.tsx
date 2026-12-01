@@ -231,6 +231,11 @@ export default function Login() {
         studentNo: metaString('student_no'),
         program: metaString('program'),
         yearLevel: metaString('year_level'),
+        ...(metaString('contact_no') ? { contactNo: metaString('contact_no') } : {}),
+        ...(metaString('gender')
+          ? { gender: metaString('gender') as 'male' | 'female' | 'prefer_not_to_say' }
+          : {}),
+        ...(metaString('birthdate') ? { birthdate: metaString('birthdate') } : {}),
       });
       if (!ensured.ok) {
         if (ensured.notStudent) {

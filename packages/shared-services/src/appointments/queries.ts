@@ -2,16 +2,26 @@ import type { DbClient } from "../platform";
 
 /** Board-level appointment columns — every list query uses this (never *). */
 export const APPOINTMENT_BOARD_COLS =
-  "id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, source_referral_id, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason, created_at, updated_at";
+  "id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, source_referral_id, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason, share_identity, created_at, updated_at";
 
 /** Hard ceiling — the pager never asks for more (plan: 10/25/50, max 50). */
 export const MAX_APPOINTMENT_PAGE_SIZE = 50;
 
 /**
  * Statuses that still need someone to act. The board defaults to this set so
- * the soonest session floats to the top instead of old completed history.
+ * old completed history never buries the live queue; rows are ordered newest
+ * booking first, so a fresh request always leads.
  */
 export const ACTIVE_APPOINTMENT_STATUSES = ["pending", "assigned", "confirmed"] as const;
+
+/**
+ * A student may hold one live booking at a time. Time-agnostic on purpose: a
+ * confirmed session whose time passed but was never closed still counts until
+ * a counselor completes it or the student cancels.
+ */
+export function isActiveBookingStatus(status: string): boolean {
+  return (ACTIVE_APPOINTMENT_STATUSES as readonly string[]).includes(status);
+}
 
 export type AppointmentCursor = {
   scheduled_at: string;

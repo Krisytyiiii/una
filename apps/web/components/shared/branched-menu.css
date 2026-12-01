@@ -222,6 +222,13 @@
   line-height: 1;
 }
 
+/* Deeper red + ring for queues that cannot wait (escalated / unreviewed). */
+.branched-menu__badge[data-tone="urgent"] {
+  background: #991b1b;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.28);
+}
+
 /* ── System palette (staff sidebar) ──────────────────────────────────────
    Light canvas: blue carries structure and selection. Mirrors the
    landing/login palette on the cream/ink surface. */

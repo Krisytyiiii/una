@@ -19,6 +19,11 @@ export type EmergencyIdentity = {
   college: string | null;
   contactNo: string | null;
   alias: string | null;
+  /**
+   * True when the reveal retired this alias (00095): the accessor saw it one
+   * last time, but every future surface shows a different one.
+   */
+  aliasRetired?: boolean;
 };
 
 function initials(name: string | null): string {
@@ -48,7 +53,11 @@ export function IdentityCard({
     { icon: GraduationCap, label: "Year level", value: identity.yearLevel },
     { icon: Building2, label: "College", value: identity.college },
     { icon: Phone, label: "Contact no.", value: identity.contactNo },
-    { icon: UserX, label: "Alias", value: identity.alias },
+    {
+      icon: UserX,
+      label: identity.aliasRetired ? "Alias (retired)" : "Alias",
+      value: identity.alias,
+    },
   ];
 
   return (
@@ -61,6 +70,12 @@ export function IdentityCard({
             <p className="mt-0.5 text-[12px] leading-relaxed text-red-700">
               Handle these details with care — hide the panel when the crisis is managed.
             </p>
+            {identity.aliasRetired && (
+              <p className="mt-1 text-[12px] leading-relaxed text-red-700">
+                This alias has been retired. Future records for this student will show a
+                different alias, so do not use it to recognise them later.
+              </p>
+            )}
           </div>
         </div>
         {onHide && (

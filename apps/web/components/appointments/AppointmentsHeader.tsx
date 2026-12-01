@@ -22,6 +22,9 @@ export type AppointmentStats = {
   assigned: number;
   confirmed: number;
   completed: number;
+  cancelled: number;
+  rejected: number;
+  no_show: number;
   unassigned: number;
 };
 

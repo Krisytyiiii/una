@@ -278,14 +278,20 @@ function ReferralsPageInner() {
         tone: "success",
       });
       const alias = referralStudentName(ref, aliases);
-      void notifyStaff(headIds, {
-        type: "appointment",
-        title: `Session rescheduled — ${alias}`,
-        body: `${alias} · ${when}`,
-        link: `/appointments#focus-${appt.id}`,
-        dedupeKey: `appt:${appt.id}:rescheduled`,
-        tone: "success",
-      });
+      // A confirmed session's move is announced by the 00088 calendar trigger
+      // with the /sessions link. Only an assigned (not-yet-on-calendar) move
+      // still needs this board-scoped fan-out.
+      if (appt.status !== "confirmed") {
+        void notifyStaff(headIds, {
+          type: "appointment",
+          title: `Session rescheduled — ${alias}`,
+          body: `${alias} · ${when}`,
+          link: `/appointments#focus-${appt.id}`,
+          dedupeKey: `appt:${appt.id}:rescheduled`,
+          tone: "success",
+          payload: { alias, from: appt.scheduled_at, to: scheduledAt.toISOString(), urgent: false },
+        });
+      }
       // The referring faculty hears the move on the referral itself (their
       // channel — the reschedule also lands in the trail + schedule log).
       const referrer = ref.referring_faculty_id ? facultyProfiles.get(ref.referring_faculty_id) : null;
@@ -650,6 +656,9 @@ function ReferralsPageInner() {
             link: focusLink,
             dedupeKey: key,
             tone: "error",
+            // QA 1.3: escalation travels in the payload, so the inbox can
+            // render a red icon/accent without reading the referral row.
+            payload: { alias, urgent: true },
           }
         );
       } else {
@@ -661,6 +670,7 @@ function ReferralsPageInner() {
           link: focusLink,
           dedupeKey: key,
           ...(tone ? { tone } : {}),
+          payload: { alias, urgent: false },
         });
         void notifyStaff(headIds, {
           type: "referral",
@@ -669,6 +679,7 @@ function ReferralsPageInner() {
           link: focusLink,
           dedupeKey: key,
           ...(tone ? { tone } : {}),
+          payload: { alias, urgent: false },
         });
         // The referred student hears their own case close (walk-ins have no
         // profile — skip silently rather than posting an empty fan-out).
@@ -729,6 +740,7 @@ function ReferralsPageInner() {
     });
       if (counselorId) {
         const key = `referral:${ref.id}:assigned:${counselorId}`;
+        const alias = referralStudentName(ref, aliases);
         void notifyStaff([counselorProfiles.get(counselorId)], {
           type: "referral",
           title: "Referral assigned to you",
@@ -736,8 +748,8 @@ function ReferralsPageInner() {
           link: `/referrals#focus-${ref.id}`,
           dedupeKey: key,
           tone: "info",
+          payload: { alias, urgent: false },
         });
-      const alias = referralStudentName(ref, aliases);
         void notifyStaff(headIds, {
           type: "referral",
           title: `Referral assigned — ${counselorName(counselorId)}`,
@@ -745,6 +757,7 @@ function ReferralsPageInner() {
           link: `/referrals#focus-${ref.id}`,
           dedupeKey: key,
           tone: "info",
+          payload: { alias, urgent: false },
         });
         toast.success(`Referral assigned — ${counselorName(counselorId)}`, { position: "top-right" });
       } else {

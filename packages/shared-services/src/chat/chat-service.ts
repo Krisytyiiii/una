@@ -88,7 +88,7 @@ export async function getThreadWithMessages(
 ) {
   const { data: thread, error: tErr } = await db
     .from("chat_threads")
-    .select("id, student_id, counselor_id, appointment_id, status, created_at, updated_at")
+    .select("id, student_id, counselor_id, appointment_id, status, share_identity, created_at, updated_at")
     .eq("id", threadId)
     .single();
   if (tErr) throw tErr;
@@ -111,8 +111,9 @@ export async function getThreadWithMessages(
  * Open a thread; one open thread per (student, counselor) and per appointment
  * (idempotency rules). Re-tapping the same contact in the student inbox must
  * reopen the existing conversation instead of minting a new one, and an
- * appointment always implies its counselor so a thread can never end up with
- * `counselor_id = null` (those rows are invisible to every counselor inbox).
+ * appointment always implies its counselor. Calling without a counselor or
+ * appointment opens the student's Guidance Office thread (`counselor_id`
+ * null), which the guidance head answers (00092).
  */
 export async function openThread(
   db: DbClient,
@@ -148,6 +149,19 @@ export async function openThread(
       .select("*")
       .eq("student_id", input.studentId)
       .eq("counselor_id", counselorId)
+      .eq("status", "open")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existing) return existing;
+  } else if (!input.appointmentId) {
+    // Guidance Office thread (counselor_id null): one open thread per
+    // student, answered by the guidance head (00092).
+    const { data: existing } = await db
+      .from("chat_threads")
+      .select("*")
+      .eq("student_id", input.studentId)
+      .is("counselor_id", null)
       .eq("status", "open")
       .order("updated_at", { ascending: false })
       .limit(1)

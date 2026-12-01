@@ -345,19 +345,13 @@ export function SessionNotesModal({
         const when = formatWhen(fs.scheduled_at);
         const event =
           fs.action === "minted"
-            ? { verb: "confirmed" as const, title: "Follow-up session scheduled", tone: "success" as const }
+            ? { verb: "scheduled" as const, title: "Follow-up session scheduled", tone: "success" as const }
             : fs.action === "rescheduled"
               ? { verb: "rescheduled" as const, title: "Follow-up session rescheduled", tone: "info" as const }
               : { verb: "cancelled" as const, title: "Follow-up session cancelled", tone: "error" as const };
         const dedupeKey = `appt:${fs.id}:${event.verb}`;
-        void notifyStaff(headIds, {
-          type: "appointment",
-          title: event.title,
-          body: `${studentLabel} · ${when}`,
-          link: `/appointments#focus-${fs.id}`,
-          dedupeKey,
-          tone: event.tone,
-        });
+        // Staff are notified by the 00088 calendar trigger (single writer,
+        // /sessions link). Only the student's own copy is sent from here.
         if (studentProfileId) {
           const studentBody =
             fs.action === "minted"

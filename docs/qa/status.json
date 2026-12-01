@@ -1,0 +1,1660 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-01T08:47:38Z",
+  "revisions": [
+    {
+      "at": "2026-12-01T02:07:51Z",
+      "kind": "decision",
+      "item": "D1",
+      "text": "D1 answered: Pending + assigned + confirmed; walk-ins exempt."
+    },
+    {
+      "at": "2026-12-01T02:07:51Z",
+      "kind": "decision",
+      "item": "D2",
+      "text": "D2 answered: Reuse within 7 days of the session; otherwise prompt."
+    },
+    {
+      "at": "2026-12-01T02:07:51Z",
+      "kind": "decision",
+      "item": "D3",
+      "text": "D3 answered: Optional, strongly encouraged; retain with the case record."
+    },
+    {
+      "at": "2026-12-01T02:07:52Z",
+      "kind": "decision",
+      "item": "D4",
+      "text": "D4 answered: Not built until answered — it can remove a student's route to help."
+    },
+    {
+      "at": "2026-12-01T02:07:52Z",
+      "kind": "decision",
+      "item": "D5",
+      "text": "D5 answered: Intake queue, with direct threads after first contact."
+    },
+    {
+      "at": "2026-12-01T02:07:52Z",
+      "kind": "decision",
+      "item": "D6",
+      "text": "D6 answered: No — audited oversight action only."
+    },
+    {
+      "at": "2026-12-01T02:07:52Z",
+      "kind": "decision",
+      "item": "D7",
+      "text": "D7 answered: No — “a staff member” only."
+    },
+    {
+      "at": "2026-12-01T02:07:53Z",
+      "kind": "decision",
+      "item": "D8",
+      "text": "D8 answered: Any reveal that exposes identity."
+    },
+    {
+      "at": "2026-12-01T02:07:53Z",
+      "kind": "decision",
+      "item": "D9",
+      "text": "D9 answered: Anonymous; per-counselor or per-conversation; revocable."
+    },
+    {
+      "at": "2026-12-01T02:07:53Z",
+      "kind": "decision",
+      "item": "D10",
+      "text": "D10 answered: On after first interaction; visible tab only, title flash otherwise."
+    },
+    {
+      "at": "2026-12-01T02:07:54Z",
+      "kind": "decision",
+      "item": "D11",
+      "text": "D11 answered: Replace with 30 minutes; add 24 hours."
+    },
+    {
+      "at": "2026-12-01T02:07:54Z",
+      "kind": "decision",
+      "item": "D12",
+      "text": "D12 answered: Request with head approval."
+    },
+    {
+      "at": "2026-12-01T02:07:54Z",
+      "kind": "decision",
+      "item": "D13",
+      "text": "D13 answered: 24 hours."
+    },
+    {
+      "at": "2026-12-01T02:07:54Z",
+      "kind": "decision",
+      "item": "D14",
+      "text": "D14 answered: Approved for R3: Expo push credentials to be provided before R3 starts; quiet hours and per-type opt-out required."
+    }
+  ],
+  "decisions": {
+    "D1": {
+      "name": "What is an “active” booking?",
+      "question": "Does it include a pending request awaiting triage, and are staff-created walk-ins exempt?",
+      "recommendation": "Pending + assigned + confirmed; walk-ins exempt.",
+      "answered": true,
+      "answer": "Pending + assigned + confirmed; walk-ins exempt.",
+      "answered_at": "2026-12-01T02:07:51Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D2": {
+      "name": "Check-in validity",
+      "question": "May a check-in taken before booking satisfy the pre-session gate, and for how long?",
+      "recommendation": "Reuse within 7 days of the session; otherwise prompt.",
+      "answered": true,
+      "answer": "Reuse within 7 days of the session; otherwise prompt.",
+      "answered_at": "2026-12-01T02:07:51Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D3": {
+      "name": "Emergency evidence",
+      "question": "Is a screenshot optional or required before head review, and how long is it kept?",
+      "recommendation": "Optional, strongly encouraged; retain with the case record.",
+      "answered": true,
+      "answer": "Optional, strongly encouraged; retain with the case record.",
+      "answered_at": "2026-12-01T02:07:51Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D4": {
+      "name": "Blocking a student",
+      "question": "Does a block stop bookings, chat, emergency reveal, or all three? Is the student told?",
+      "recommendation": "Not built until answered — it can remove a student's route to help.",
+      "answered": true,
+      "answer": "Do not build student blocking or revocation in R1-R3; it can remove a student's route to help. Revisit only with a written office policy.",
+      "answered_at": "2026-12-01T02:14:50Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D5": {
+      "name": "Open chat model",
+      "question": "Any counselor directly, or a shared intake queue the head triages?",
+      "recommendation": "Intake queue, with direct threads after first contact.",
+      "answered": true,
+      "answer": "Intake queue, with direct threads after first contact.",
+      "answered_at": "2026-12-01T02:07:52Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D6": {
+      "name": "Head oversight of threads",
+      "question": "May the head read a counselor's student thread silently?",
+      "recommendation": "No — audited oversight action only.",
+      "answered": true,
+      "answer": "No — audited oversight action only.",
+      "answered_at": "2026-12-01T02:07:52Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D7": {
+      "name": "Referrer identity",
+      "question": "May the student learn which faculty member referred them?",
+      "recommendation": "No — “a staff member” only.",
+      "answered": true,
+      "answer": "No — “a staff member” only.",
+      "answered_at": "2026-12-01T02:07:52Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D8": {
+      "name": "Alias rotation trigger",
+      "question": "Rotate after emergency reveal only, or after any reveal?",
+      "recommendation": "Any reveal that exposes identity.",
+      "answered": true,
+      "answer": "Any reveal that exposes identity.",
+      "answered_at": "2026-12-01T02:07:53Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D9": {
+      "name": "Identity sharing default",
+      "question": "Anonymous by default? Scope: all staff, one counselor, or per conversation?",
+      "recommendation": "Anonymous; per-counselor or per-conversation; revocable.",
+      "answered": true,
+      "answer": "Anonymous; per-counselor or per-conversation; revocable.",
+      "answered_at": "2026-12-01T02:07:53Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D10": {
+      "name": "Sound behaviour",
+      "question": "Sound on by default, and should it play when the tab is in the background?",
+      "recommendation": "On after first interaction; visible tab only, title flash otherwise.",
+      "answered": true,
+      "answer": "On after first interaction; visible tab only, title flash otherwise.",
+      "answered_at": "2026-12-01T02:07:53Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D11": {
+      "name": "Reminder windows",
+      "question": "Keep the 10-minute reminder or replace it with 30 minutes?",
+      "recommendation": "Replace with 30 minutes; add 24 hours.",
+      "answered": true,
+      "answer": "Replace with 30 minutes; add 24 hours.",
+      "answered_at": "2026-12-01T02:07:54Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D12": {
+      "name": "Transfer model",
+      "question": "Counselor requests with head approval, or direct transfer?",
+      "recommendation": "Request with head approval.",
+      "answered": true,
+      "answer": "Request with head approval.",
+      "answered_at": "2026-12-01T02:07:54Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D13": {
+      "name": "Grouping window",
+      "question": "How long should repeated notifications collapse into one row?",
+      "recommendation": "24 hours.",
+      "answered": true,
+      "answer": "24 hours.",
+      "answered_at": "2026-12-01T02:07:54Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    },
+    "D14": {
+      "name": "Push delivery",
+      "question": "Approve Expo push credentials, quiet hours, and per-type opt-out.",
+      "recommendation": "Approval needed before R3 starts.",
+      "answered": true,
+      "answer": "Approved for R3: Expo push credentials to be provided before R3 starts; quiet hours and per-type opt-out required.",
+      "answered_at": "2026-12-01T02:07:54Z",
+      "answered_by": "Guidance Office (recommendation accepted)"
+    }
+  },
+  "items": {
+    "1.1": {
+      "id": "1.1",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Activity badges on sidebar items",
+      "kind": "enhancement",
+      "priority": "P1",
+      "release": "R1",
+      "effort": "2–3d",
+      "status": "in_progress",
+      "qa": [
+        "QA-25"
+      ],
+      "decisions": [],
+      "summary": "Sidebar counters now include confirmed sessions in the next 7 days, escalated referrals and unreviewed emergency accesses; the Session calendar badge and the previously unused informational counter are rendered. Every row shows exactly one red count badge; escalated referrals and unreviewed emergencies use a deeper red with a ring. The head's unassigned subset is carried in the row title and accessible name instead of a second pill.",
+      "files": [
+        "supabase/migrations/00081_sidebar_counts_v2.sql",
+        "packages/shared-types/src/database.ts",
+        "apps/web/lib/hooks/use-sidebar-counts.ts",
+        "apps/web/components/shared/staff-sidebar.tsx",
+        "apps/web/components/shared/branched-menu.tsx",
+        "apps/web/components/shared/branched-menu.css",
+        "apps/web/components/shared/realtime-provider.tsx"
+      ],
+      "migrations": [
+        "00081_sidebar_counts_v2"
+      ],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass — tsc --noEmit exited 0",
+          "at": "2026-12-01T03:00:15Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass — next build compiled, type-checked and generated all 55 routes",
+          "at": "2026-12-01T03:00:15Z"
+        }
+      ],
+      "qa_results": {
+        "QA-25": "code-complete; live two-tab check pending a seeded staff session"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Sign in as a counselor and open any staff page.",
+          "expected": "Session calendar, Appointments, Chat, Announcements and Feedback show red count badges.",
+          "observed": "Sidebar renders the new /sessions count and the red badge tone from sidebar_counts(); live run pending."
+        },
+        {
+          "step": 2,
+          "action": "As the head, assign a referral to that counselor and watch a second counselor tab.",
+          "expected": "Referrals badge increments within 2 seconds without a refresh.",
+          "observed": "realtime-provider refreshes SIDEBAR_COUNTS_KEY on appointments/referrals changes; live run pending."
+        },
+        {
+          "step": 3,
+          "action": "Escalate a referral, then open the head sidebar.",
+          "expected": "Referrals badge switches to a deeper red with a ring; ordinary counts stay the standard red.",
+          "observed": "isUrgent() reads referrals_escalated; live run pending."
+        },
+        {
+          "step": 4,
+          "action": "Log a break-glass access as a counselor, then review it as the head.",
+          "expected": "Head's Security badge shows the unreviewed emergency in deeper red with a ring within 2 seconds; reviewing clears it.",
+          "observed": "00081 counts unreviewed break_glass_logs and publishes the table; live run pending."
+        },
+        {
+          "step": 5,
+          "action": "Confirm a session 3 days ahead for the counselor; then inspect a session 8 days ahead.",
+          "expected": "Session calendar badge = 1 for the 3-day session and 0 for the 8-day one.",
+          "observed": "sessions_upcoming filters confirmed and scheduled_at < now()+7 days; live run pending."
+        },
+        {
+          "step": 6,
+          "action": "Create a pending booking with no counselor as the head, then hover/focus the Appointments row.",
+          "expected": "One red queue badge only; the title/accessible name adds the unassigned subset.",
+          "observed": "Sidebar passes a single badge and folds unassigned_requests into the title/aria-label; live run pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-25 is code-complete. One badge per sidebar row (red); urgent queues are a deeper red with a ring. The head's unassigned count is spoken/tooltip-only so Appointments never shows two numbers. Live two-tab verification still needs the target Supabase project.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T02:12:49Z",
+      "completed_at": null,
+      "report": "reports/1.1-activity-badges-on-sidebar-items.md"
+    },
+    "1.2": {
+      "id": "1.2",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Detail line that states what actually happened",
+      "kind": "defect",
+      "priority": "P0",
+      "release": "R1",
+      "effort": "3–4d",
+      "status": "in_progress",
+      "qa": [
+        "QA-02",
+        "QA-23"
+      ],
+      "decisions": [],
+      "summary": "Notifications now carry a structured payload (alias, from/to times, urgency) validated by a database key allowlist; the inbox and bell render a deterministic detail line. Migration 00083 backfills existing appointment and referral rows from their linked record, so historical inboxes show the client alias and session time instead of 'No details recorded'; only rows with no linked record keep the neutral fallback, and chat rows omit the line entirely.",
+      "files": [
+        "supabase/migrations/00082_notification_payload.sql",
+        "packages/shared-types/src/database.ts",
+        "packages/shared-services/src/notifications/notification-service.ts",
+        "apps/web/app/api/staff/notify/route.ts",
+        "apps/web/lib/notify.ts",
+        "apps/web/lib/notification-detail.ts",
+        "apps/web/lib/hooks/use-notifications-board.ts",
+        "apps/web/components/notifications/NotificationRow.tsx",
+        "apps/web/components/shared/realtime-provider.tsx",
+        "apps/web/components/shared/staff-nav.tsx",
+        "apps/web/app/(staff)/appointments/page.tsx",
+        "supabase/migrations/00083_notification_payload_backfill.sql"
+      ],
+      "migrations": [
+        "00082_notification_payload",
+        "00083_notification_payload_backfill"
+      ],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass — tsc --noEmit exited 0",
+          "at": "2026-12-01T02:48:44Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass — next build compiled, type-checked and generated all 55 routes",
+          "at": "2026-12-01T02:48:44Z"
+        }
+      ],
+      "qa_results": {
+        "QA-02": "code-complete; live reschedule check pending a seeded staff session",
+        "QA-23": "code-complete; payload constraint rejects every non-allowlisted key"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Reschedule a confirmed session from the staff Appointments page.",
+          "expected": "One notification row titled 'Session rescheduled' with alias and old → new timestamps.",
+          "observed": "Appointments page passes {alias, from, to} and /api/staff/notify writes it; live run pending."
+        },
+        {
+          "step": 2,
+          "action": "Open /notifications and the bell dropdown as the counselor and as the head.",
+          "expected": "Both render the same detail line on the same row, with no concern text.",
+          "observed": "notification-detail.ts is shared by NotificationRow and the realtime bell; live run pending."
+        },
+        {
+          "step": 3,
+          "action": "Open a pre-00082 appointment or referral notification that has a linked record.",
+          "expected": "After applying 00083 the row shows the client alias and session time, not 'No details recorded'.",
+          "observed": "00083 derives alias/when from appointments/referrals (and the latest linked session); live SQL run pending."
+        },
+        {
+          "step": 4,
+          "action": "Open a legacy row whose linked record was deleted.",
+          "expected": "Row shows 'No details recorded' instead of invented text; chat rows show no detail line at all.",
+          "observed": "notificationDetail() keeps the fallback for appointment/referral only; live run pending."
+        },
+        {
+          "step": 5,
+          "action": "Attempt to insert payload {\"concern\":\"...\"} against the notifications table.",
+          "expected": "The database rejects the row (constraint notifications_payload_safe).",
+          "observed": "Migration 00082 permits only alias/from/to/when/urgent; live SQL check pending."
+        },
+        {
+          "step": 6,
+          "action": "Send a malformed payload (non-date string, array, null).",
+          "expected": "The inbox renders the fallback and never throws.",
+          "observed": "parsePayload + try/catch guard the render; live run pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-02 and QA-23 are code-complete. 00083 fixes the historical 'No details recorded' rows by backfilling non-clinical alias/time from the linked appointment or referral. Live reschedule, two-role and constraint checks still need the target Supabase project.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T02:25:18Z",
+      "completed_at": null,
+      "report": "reports/1.2-detail-line-that-states-what-actually-happened.md"
+    },
+    "1.3": {
+      "id": "1.3",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Distinct icon and colour per type, escalated referrals in red",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R1",
+      "effort": "1d",
+      "status": "in_progress",
+      "qa": [
+        "QA-24"
+      ],
+      "decisions": [],
+      "summary": "Escalation now travels as an explicit payload flag instead of being inferred from the referral row, so an escalated referral renders a red rule, a flame icon and an 'Escalated' label even after it is read. The Notifications page carries a legend built from the same TYPE_META map the rows use.",
+      "files": [
+        "supabase/migrations/00082_notification_payload.sql",
+        "apps/web/components/notifications/NotificationRow.tsx",
+        "apps/web/app/(staff)/notifications/page.tsx",
+        "apps/web/components/shared/realtime-provider.tsx",
+        "apps/web/components/shared/staff-nav.tsx",
+        "apps/web/app/(staff)/referrals/page.tsx"
+      ],
+      "migrations": [
+        "00082_notification_payload (backfill of existing escalated rows)"
+      ],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass — tsc --noEmit exited 0",
+          "at": "2026-12-01T02:36:51Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass — next build compiled, type-checked and generated all 55 routes",
+          "at": "2026-12-01T02:36:51Z"
+        }
+      ],
+      "qa_results": {
+        "QA-24": "code-complete; badge label and icon change with the red colour, so colour is not the only signal; live greyscale check pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Escalate an assigned referral as a counselor.",
+          "expected": "The notification row for heads, the referring faculty and the assigned counselor has a red left rule, a flame icon and an 'Escalated' badge.",
+          "observed": "referrals/page.tsx sends payload {alias, urgent: true}; live run pending."
+        },
+        {
+          "step": 2,
+          "action": "Compare a normal referral update with the escalated one.",
+          "expected": "Normal updates keep the blue Inbox icon and 'Referral' badge; only escalated rows are red.",
+          "observed": "Urgency is read from payload.urgent; type mapping is unchanged for urgent: false; live run pending."
+        },
+        {
+          "step": 3,
+          "action": "Mark the escalated notification as read and look at it again.",
+          "expected": "It stays red and keeps the 'Escalated' label after being read.",
+          "observed": "The urgent branch bypasses the read/grey style; live run pending."
+        },
+        {
+          "step": 4,
+          "action": "Open the bell dropdown while an escalated notification is unread.",
+          "expected": "The bell item shows a red dot with a red ring instead of the usual accent dot.",
+          "observed": "realtime-provider maps payload.urgent to BellItem.urgent and staff-nav renders it; live run pending."
+        },
+        {
+          "step": 5,
+          "action": "Open /notifications and read the legend.",
+          "expected": "Session, Referral, Escalated, News, Chat, Check-in, Feedback and System each show their row icon; Escalated is red and marked with a red rule.",
+          "observed": "NOTIFICATION_LEGEND is derived from TYPE_META and rendered in the inbox card; live run pending."
+        },
+        {
+          "step": 6,
+          "action": "View the page in greyscale (DevTools emulation) and tab through the rows.",
+          "expected": "Escalated rows remain distinguishable by icon, label and left rule; links and buttons are keyboard reachable with names.",
+          "observed": "Icon + label + border change; links/buttons are native elements; live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-24 is code-complete. The greyscale and live two-role check still need the target Supabase project, so they are recorded as pending rather than claimed as passes.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T02:36:51Z",
+      "completed_at": null,
+      "report": "reports/1.3-distinct-icon-and-colour-per-type-escalated-referrals-in-red.md"
+    },
+    "1.4": {
+      "id": "1.4",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "“Mark all as read” in the dropdown header",
+      "kind": "enhancement",
+      "priority": "P1",
+      "release": "R1",
+      "effort": "0.5d",
+      "status": "in_progress",
+      "qa": [
+        "QA-05"
+      ],
+      "decisions": [],
+      "summary": "The bell dropdown header now has a 'Mark all read' action. The inbox is informational, so it clears every unread row the caller owns, including appointment notices, then refreshes the bell snapshot, the inbox cache and the sidebar counters together and reports how many rows were cleared. The badge therefore returns to zero, while the read rows stay visible in the dropdown (greyed, no unread dot). Pending triage is untouched and stays visible on the Appointments board and its sidebar badge, which are derived from the appointments table (00081) rather than from these notice rows.",
+      "files": [
+        "apps/web/components/shared/staff-nav.tsx",
+        "apps/web/components/shared/realtime-provider.tsx",
+        "apps/web/app/(staff)/notifications/page.tsx",
+        "packages/shared-services/src/notifications/notification-service.ts"
+      ],
+      "migrations": [],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "at": "2026-12-01T03:36:30Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - production build compiled all routes",
+          "at": "2026-12-01T03:36:30Z"
+        }
+      ],
+      "qa_results": {
+        "QA-05": "code-complete; bell badge returns to 0, read rows stay listed in the dropdown, pending requests stay on the Appointments board; live 7+2 run pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Seed 7 informational unread notifications and 2 pending booking notices, then open the bell.",
+          "expected": "Header reads 'Notifications · 9 unread' and shows a 'Mark all read' button.",
+          "observed": "Button renders only while unreadCount > 0; live 7+2 run pending."
+        },
+        {
+          "step": 2,
+          "action": "Click 'Mark all read'.",
+          "expected": "Toast says 9 updates were marked read; the bell badge disappears (9 → 0) and the rows stay listed in read state (greyed, no dot).",
+          "observed": "markAllRead() updates every unread row; the provider reloads the recent (read-state agnostic) preview after refreshUnread(), and the inbox/sidebar caches refresh together. Live run pending."
+        },
+        {
+          "step": 3,
+          "action": "Check the Appointments/Referrals/Security sidebar badges.",
+          "expected": "Triage counts do not change — the 2 pending requests still show on the Appointments badge and board.",
+          "observed": "Appointment badges come from sidebar_counts() over the appointments table (00081), not from notification rows; live run pending."
+        },
+        {
+          "step": 4,
+          "action": "Refresh the page and reopen the bell.",
+          "expected": "Still 0 unread; the latest rows are still listed in read state and stay read.",
+          "observed": "The update is written server-side and RLS-scoped to the owner; live run pending."
+        },
+        {
+          "step": 5,
+          "action": "Click 'Mark all read' again with nothing unread.",
+          "expected": "The button is hidden (count is 0); a new arrival makes it reappear with a dot and the toast reports the cleared count.",
+          "observed": "Button is gated on count > 0 and the 'nothing to clear' branch is kept for a stale count; live run pending."
+        },
+        {
+          "step": 6,
+          "action": "Keyboard: Tab to the bell, open it, Tab to 'Mark all read', press Enter.",
+          "expected": "The button is focusable, has a visible focus ring and its label is announced; the action runs.",
+          "observed": "Native button with text label and focus-visible ring; live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-05 is code-complete. The live 7-informational + 2-action-required run still needs the target Supabase project, so it is recorded as pending rather than claimed as a pass.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T03:05:55Z",
+      "completed_at": null,
+      "report": "reports/1.4-mark-all-as-read-in-the-dropdown-header.md"
+    },
+    "1.5": {
+      "id": "1.5",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "All / Unread tabs, with counts that are actually exact",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R1",
+      "effort": "2d",
+      "status": "in_progress",
+      "qa": [
+        "QA-06"
+      ],
+      "decisions": [],
+      "summary": "The notifications inbox now exposes real All / Unread (and Read on the page) tabs whose counts come from exact head-count queries rather than the length of the loaded page. listNotificationsPage() walks the inbox newest-first with a keyset cursor on (created_at, id), so the page's 'Load older notifications' control can reach every row without OFFSET drift. The bell no longer caps its badge at 200 rows: it reads an exact total/unread count and shows a 5-row preview per tab, so 350 unread reads 350 in both the dropdown and the sidebar badge. Switching tabs is a client-side filter over the loaded pages, so it never refetches the board or jumps the scroll position.",
+      "files": [
+        "packages/shared-services/src/notifications/notification-service.ts",
+        "apps/web/lib/hooks/use-notifications-board.ts",
+        "apps/web/app/(staff)/notifications/page.tsx",
+        "apps/web/components/shared/realtime-provider.tsx",
+        "apps/web/components/shared/staff-nav.tsx"
+      ],
+      "migrations": [],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "at": "2026-12-01T04:00:41Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - production build compiled all routes",
+          "at": "2026-12-01T04:00:41Z"
+        }
+      ],
+      "qa_results": {
+        "QA-06": "code-complete; badge and tab counts come from exact head counts, the inbox pages with a (created_at, id) keyset cursor, and the bell previews 5 rows per tab; live 350-row run pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Seed 350 unread notifications for the signed-in staff account and open any staff page.",
+          "expected": "The bell badge reads 350 and the sidebar Notifications footer badge reads 350.",
+          "observed": "unreadCount now comes from countNotifications({ unreadOnly: true }) (exact head count), not from rows.length; live seed pending."
+        },
+        {
+          "step": 2,
+          "action": "Open the bell dropdown.",
+          "expected": "The All tab shows the exact total and the Unread tab shows 350; each tab lists the 5 newest rows without a 200-row cap.",
+          "observed": "latestNotices/latestUnread are 5-row previews and totalCount/unreadCount are head counts; live seed pending."
+        },
+        {
+          "step": 3,
+          "action": "Click through to /notifications and select the Unread tab.",
+          "expected": "The Unread tab count reads 350 and the list shows the loaded page (50 rows) with 'Load older notifications' below.",
+          "observed": "useNotificationCounts() supplies the tab labels; listNotificationsPage() returns 50 rows plus a cursor and hasMore; live seed pending."
+        },
+        {
+          "step": 4,
+          "action": "Press 'Load older notifications' repeatedly.",
+          "expected": "Older rows append, duplicates are skipped, and the button disappears when the last page is reached; the tab total stays 350.",
+          "observed": "fetchOlderNotifications() walks (created_at, id) desc; the page merges by id and replaces nextCursor/hasMore; counts do not change on append; live seed pending."
+        },
+        {
+          "step": 5,
+          "action": "Switch between All / Unread / Read and scroll position retained.",
+          "expected": "The list filters instantly with no full-board refetch and no scroll jump.",
+          "observed": "readFilter is a client-side useMemo filter over board.rows; no query keys or fetches change with the tab; live check pending."
+        },
+        {
+          "step": 6,
+          "action": "Mark one row read, then mark all read.",
+          "expected": "Unread and Read counts shift by exactly the rows cleared; All stays the same.",
+          "observed": "Both handlers invalidate NOTIFICATION_COUNTS_KEY together with the board/sidebar caches; live check pending."
+        },
+        {
+          "step": 7,
+          "action": "Reopen the bell and inspect tab focus/keyboard use.",
+          "expected": "Tabs are real role=tab buttons with aria-selected, keyboard focusable with a visible ring, and the tab counts match the page.",
+          "observed": "Bell and page tabs use native buttons with role=tab/aria-selected and focus-visible rings; live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-06 is code-complete; the live 350-row seed run still needs the target Supabase project. Read rows stay listed by design (1.4/QA-05), so All/Read totals include them. A read receipt for a row older than the snapshot window re-reads the exact counts once the burst settles.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T03:50:22Z",
+      "completed_at": null,
+      "report": "reports/1.5-all-unread-tabs-with-counts-that-are-actually-exact.md"
+    },
+    "1.6": {
+      "id": "1.6",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Group repeated notifications",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R2",
+      "effort": "2d",
+      "status": "in_progress",
+      "qa": [
+        "QA-07"
+      ],
+      "decisions": [
+        "D13"
+      ],
+      "summary": "Repeated notifications now collapse at display level into one expandable row. groupNotifications() (shared-services) merges only consecutive rows with the same type and the same reference (the entity id inside dedupe_key), only inside a 24-hour window (D13), and never merges action-required rows or rows without a reference. Newest-first ordering is preserved and every child keeps its own id, timestamp, read state and deep link. The inbox renders 'Referral update (5)' and expands in place to the five original rows; the bell preview applies the same rule to its five-row list. Counts stay per-row (All/Unread totals do not shrink when rows collapse), so grouping is purely presentation and never hides work.",
+      "files": [
+        "packages/shared-services/src/notifications/notification-groups.ts",
+        "packages/shared-services/src/index.ts",
+        "apps/web/app/(staff)/notifications/page.tsx",
+        "apps/web/components/shared/staff-nav.tsx",
+        "apps/web/components/shared/realtime-provider.tsx"
+      ],
+      "migrations": [],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "at": "2026-12-01T06:22:54Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - production build compiled all routes",
+          "at": "2026-12-01T06:22:54Z"
+        }
+      ],
+      "qa_results": {
+        "QA-07": "code-complete; five consecutive updates on one reference collapse to a single (5) row that expands to all five with their own links, two references never merge, and action-required/older/duplicate-free rows stay separate; live seed pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Seed five consecutive referral notifications for one referral inside 24 hours and open /notifications.",
+          "expected": "One row reading 'Referral update (5)' at the position of the newest child, with an expand control.",
+          "observed": "groupNotifications() merges on type + dedupe_key reference while the newest-first span stays <= 24h; live seed pending."
+        },
+        {
+          "step": 2,
+          "action": "Activate 'Show updates' on the group.",
+          "expected": "All five original rows appear in place, newest first, each with its own timestamp, Mark read button and Open link.",
+          "observed": "Expansion renders the untouched child rows through NotificationRow inside the group; live seed pending."
+        },
+        {
+          "step": 3,
+          "action": "Open two different children.",
+          "expected": "Each opens its own record (/referrals#focus-<id>); no child loses its deep link to grouping.",
+          "observed": "Links are never rewritten — the helper only reorders references, it does not touch child fields; live seed pending."
+        },
+        {
+          "step": 4,
+          "action": "Seed updates on two different referrals (3 on A, 2 on B) and reload.",
+          "expected": "The two references never merge: separate groups/rows, each labelled with its own count.",
+          "observed": "The merge key includes the reference (`type:kind:id`), so a different entity id always flushes the group; live seed pending."
+        },
+        {
+          "step": 5,
+          "action": "Include an action-required notification between two groupable rows.",
+          "expected": "The action-required row renders alone and breaks the group; it is never counted inside (n).",
+          "observed": "isActionRequired rows flush the current group and are emitted as singles; live seed pending."
+        },
+        {
+          "step": 6,
+          "action": "Include an update older than the 24-hour window.",
+          "expected": "It renders as its own row rather than joining the newer group.",
+          "observed": "The span check compares the newest child to the candidate against windowHours (default 24, D13); live seed pending."
+        },
+        {
+          "step": 7,
+          "action": "Open the bell dropdown and switch between All and Unread.",
+          "expected": "The preview applies the same grouping (e.g. 'Referral update (2)' in the five-row preview) and expands to child links; tab counts still count rows.",
+          "observed": "staff-nav groups latestNotices/latestUnread with per-item read/action/urgent accessors; counts remain head counts; live seed pending."
+        },
+        {
+          "step": 8,
+          "action": "Mark one child read, then mark the rest read.",
+          "expected": "The group dot clears only when every child is read; unread badge/tab counts decrease per row, not per group.",
+          "observed": "Group unread is an OR over children, and mark-read still operates on a single notification id; live check pending."
+        },
+        {
+          "step": 9,
+          "action": "Keyboard: focus a group header, press Enter, then Tab through children.",
+          "expected": "The header is a native button with aria-expanded, a visible focus ring, and children are reachable links/buttons.",
+          "observed": "Group headers are <button aria-expanded>; child rows reuse NotificationRow links/buttons; live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-07 is code-complete; the live 5-update/2-referral seed run still needs the target Supabase project. Grouping is presentation-only: All/Unread counts stay per-row so collapsing never hides a real event.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T06:20:35Z",
+      "completed_at": null,
+      "report": "reports/1.6-group-repeated-notifications.md"
+    },
+    "1.7": {
+      "id": "1.7",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Remove the unread dot when an item is opened",
+      "kind": "defect",
+      "priority": "P0",
+      "release": "R1",
+      "effort": "1d",
+      "status": "in_progress",
+      "qa": [
+        "QA-03"
+      ],
+      "decisions": [],
+      "summary": "Opening a notice is now the read action. The bell row (including expanded group children) and the whole inbox row call a shared optimistic markRead() that clears the dot, Unread tab, row highlight and sidebar badge, then writes is_read/read_at. A failed write re-reads the authoritative unread snapshot and restores the dot with a toast. The existing UPDATE subscription keeps a second tab in sync. Native links keep Enter working and both surfaces announce the change through aria-live.",
+      "files": [
+        "apps/web/components/shared/realtime-provider.tsx",
+        "apps/web/components/shared/staff-nav.tsx",
+        "apps/web/components/notifications/NotificationRow.tsx",
+        "apps/web/app/(staff)/notifications/page.tsx"
+      ],
+      "migrations": [],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "when": "2026-12-01T07:05"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - compiled, linted and generated all 55 routes",
+          "when": "2026-12-01T07:09"
+        }
+      ],
+      "qa_results": {
+        "QA-03": "code-complete; opening a notice from the bell or inbox marks it read optimistically with rollback, and the UPDATE subscription clears other tabs; live two-tab check pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Open an unread row from the bell dropdown.",
+          "expected": "The bell dot, dropdown row highlight and sidebar badge clear; the deep link opens.",
+          "observed": "markOpened() calls the provider's optimistic markRead(), then navigates; removeUnread() clears the dot, Unread tab and cached row immediately. Live check pending."
+        },
+        {
+          "step": 2,
+          "action": "Open an unread row on /notifications.",
+          "expected": "The row loses its highlight and unread dot and the record opens.",
+          "observed": "The whole row is a Link; a primary click calls markRead() and navigates. The deep link no longer needs a separate Open anchor. Live check pending."
+        },
+        {
+          "step": 3,
+          "action": "Read the same notice in a second tab.",
+          "expected": "The first tab clears within 2 seconds.",
+          "observed": "The provider has a postgres_changes UPDATE subscription on notifications; onUpdate calls removeUnread(), which patches counts, sidebar, bell lists and the inbox cache. Live check pending."
+        },
+        {
+          "step": 4,
+          "action": "Force the write to fail (offline / blocked request).",
+          "expected": "The dot returns and a short error is shown.",
+          "observed": "markRead() catches, re-reads the unread snapshot and invalidates inbox/count caches; callers toast that the notice will stay unread. Live check pending."
+        },
+        {
+          "step": 5,
+          "action": "Keyboard: Tab to a row, press Enter.",
+          "expected": "The record opens and the row is marked read.",
+          "observed": "Rows are native Link elements, so Enter follows the href and the click handler marks read first. Live check pending."
+        },
+        {
+          "step": 6,
+          "action": "Use the Mark read button.",
+          "expected": "The row clears without navigating; screen readers hear the change.",
+          "observed": "The button sits outside the row link and calls markRead(); the page has an aria-live polite status announcing that the notification was marked as read. Live check pending."
+        },
+        {
+          "step": 7,
+          "action": "Middle-click / Ctrl-click a row.",
+          "expected": "Opens in a new tab without clearing the dot in this tab.",
+          "observed": "The handler ignores non-primary and modified clicks. Live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-03 is code-complete; the two-tab/live verification still needs the target Supabase project. The rollback path uses the database as the source of truth rather than a cached copy, so a failed write can never leave a row looking read.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T07:00:00Z",
+      "completed_at": null,
+      "report": "reports/1.7-remove-the-unread-dot-when-an-item-is-opened.md"
+    },
+    "1.8": {
+      "id": "1.8",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Soft notification sound with a mute toggle",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R2",
+      "effort": "2d",
+      "status": "in_progress",
+      "qa": [
+        "QA-26"
+      ],
+      "decisions": [
+        "D10"
+      ],
+      "summary": "A single NotificationSoundProvider above RealtimeProvider synthesizes two short WebAudio tones: a gentle two-note rise for important items (escalated referral, emergency/break-glass, session starting now) and one soft note for routine ones. Chat is silent while the reader is on /chat. The bell header has a mute toggle persisted on profiles.notification_sound_enabled (00085, D10 default on) with a localStorage cache, so mute follows the user across devices and re-login. The AudioContext is primed on the first pointerdown/keydown; while locked, the existing toast and tab-title flash remain the fallback.",
+      "files": [
+        "apps/web/components/shared/notification-sound.tsx",
+        "apps/web/app/layout.tsx",
+        "apps/web/components/shared/realtime-provider.tsx",
+        "apps/web/components/shared/staff-nav.tsx",
+        "packages/shared-types/src/database.ts",
+        "packages/db/prisma/schema.prisma"
+      ],
+      "migrations": [
+        "supabase/migrations/00085_notification_sound.sql"
+      ],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "when": "2026-12-01T07:20"
+        },
+        {
+          "command": "pnpm db:validate",
+          "outcome": "pass - Prisma schema valid (dummy DATABASE_URL/DIRECT_URL)",
+          "when": "2026-12-01T07:21"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - compiled, linted and generated all 55 routes",
+          "when": "2026-12-01T07:24"
+        }
+      ],
+      "qa_results": {
+        "QA-26": "code-complete; two soft tones, per-user mute persisted on the profile, AudioContext primed on first interaction with toast fallback; live audio check pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "While signed in with sound on, first click anywhere, then receive an escalated referral.",
+          "expected": "One two-note tone plays once.",
+          "observed": "The first pointerdown/keydown primes the AudioContext; soundKindFor() returns important for payload.urgent, and onInsert plays once per deduped event. Live check pending."
+        },
+        {
+          "step": 2,
+          "action": "Receive a routine notice (new session request, announcement, non-chat message).",
+          "expected": "One soft single-note tone.",
+          "observed": "Routine branch plays the E5 tone; chat on /chat returns null and stays silent. Live check pending."
+        },
+        {
+          "step": 3,
+          "action": "Click the bell and press the mute icon.",
+          "expected": "Sound stops immediately and the icon switches to muted.",
+          "observed": "toggle() flips local state and the cache before the write; play() checks enabledRef and returns early. Live check pending."
+        },
+        {
+          "step": 4,
+          "action": "Reload, then sign out and back in.",
+          "expected": "Mute is still on.",
+          "observed": "The cache hydrates first, then loadPreference() reads profiles.notification_sound_enabled on mount and on SIGNED_IN. Live check pending."
+        },
+        {
+          "step": 5,
+          "action": "Toggle sound back on and receive an important item.",
+          "expected": "Tone returns without reloading.",
+          "observed": "enabledRef updates during render; the subscription keeps a stable playRef so no re-subscribe is needed. Live check pending."
+        },
+        {
+          "step": 6,
+          "action": "Block the preference write (offline) and toggle.",
+          "expected": "Icon reverts, short error shown.",
+          "observed": "toggle() reverts local state and cache and toasts that the setting could not be saved. Live check pending."
+        },
+        {
+          "step": 7,
+          "action": "Receive a notification before interacting with the page.",
+          "expected": "No audio error; toast/title still fire.",
+          "observed": "play() returns while the context is suspended; the toast and document.title flash still run. Live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-26 is code-complete; the live audio run still needs a browser session against the target Supabase project and the 00085 migration applied. D10 is implemented as default ON and sound still plays while the tab is hidden.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T07:18:00Z",
+      "completed_at": null,
+      "report": "reports/1.8-soft-notification-sound-with-a-mute-toggle.md"
+    },
+    "1.9": {
+      "id": "1.9",
+      "section": "3",
+      "section_title": "Notifications and activity badges",
+      "title": "Click-through to the exact record",
+      "kind": "defect",
+      "priority": "P0",
+      "release": "R1",
+      "effort": "2–3d",
+      "status": "in_progress",
+      "qa": [
+        "QA-04"
+      ],
+      "decisions": [],
+      "summary": "Every notification now links to the exact record. Chat notices carry /chat?thread=<id> (student threads) or /chat?dm=<sender> (staff DMs), security notices carry /security?event=<logId>, confirmed-session updates carry /sessions?appointment=<id>, feedback carries /feedback#focus-<id>, and referrals/announcements/appointments keep the #focus-<id> hash. A shared useDeepLinkFocus hook consumes the query param once (router.replace), scrolls to the row, flashes a 3-second ring, and shows 'This item is no longer available.' when the target is gone. Rows written before 00086 derive #focus-<id> from ref_type/ref_id and legacy chat rows resolve their thread/message id, so the inbox and bell open the exact record even without a backfill; 00087 also rewrites the stored links. The appointments board fetches a rejected/cancelled row that its default filter hides, and the whole inbox row (title included) is one stretched link. Read state still clears optimistically from QA 1.7.",
+      "files": [
+        "apps/web/lib/hooks/use-deep-link-focus.ts",
+        "apps/web/lib/hooks/use-focus-row.ts",
+        "apps/web/lib/notification-detail.ts",
+        "apps/web/lib/notification-links.ts",
+        "apps/web/lib/hooks/use-notifications-board.ts",
+        "apps/web/components/notifications/NotificationRow.tsx",
+        "packages/shared-services/src/notifications/notification-service.ts",
+        "apps/web/app/(staff)/appointments/page.tsx",
+        "apps/web/app/(staff)/sessions/page.tsx",
+        "apps/web/components/sessions/day-overlay.tsx",
+        "apps/web/app/(staff)/chat/page.tsx",
+        "apps/web/app/(admin)/security/page.tsx",
+        "apps/web/components/security/EventRow.tsx",
+        "apps/web/app/(staff)/emergency/page.tsx",
+        "apps/web/app/(admin)/security/events/page.tsx",
+        "apps/web/app/(staff)/feedback/page.tsx",
+        "apps/web/components/feedback/FeedbackList.tsx",
+        "apps/web/components/shared/realtime-provider.tsx"
+      ],
+      "migrations": [
+        "supabase/migrations/00086_notification_deep_links.sql",
+        "supabase/migrations/00087_notification_link_backfill.sql"
+      ],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "when": "2026-12-01T07:41"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - next build compiled all 33 routes",
+          "when": "2026-12-01T08:05"
+        }
+      ],
+      "qa_results": {
+        "QA-04": "code-complete; exact links for session, referral, chat, feedback, emergency and announcement records, one-click read, 3s highlight, and 'no longer available' fallback; live check pending"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "Receive an escalated referral, then click it in the bell or inbox.",
+          "expected": "/referrals#focus-<id> opens with the row highlighted; the notice is read.",
+          "observed": "Existing referral deep link + QA 1.7 read path unchanged. Live check pending."
+        },
+        {
+          "step": 2,
+          "action": "Receive a confirmed-session update and click it.",
+          "expected": "/sessions?appointment=<id> jumps to that day, opens the overlay, selects the session and flashes a 3s ring.",
+          "observed": "useDeepLinkFocus clears the mode filter, sets cursor/day/selection, opens the overlay; the detail card carries #focus-<id>. Live check pending."
+        },
+        {
+          "step": 3,
+          "action": "Receive a new student chat message and click it.",
+          "expected": "/chat?thread=<threadId> opens that conversation.",
+          "observed": "DB trigger 00086 writes the thread id; the chat page selects it after the board loads. Live check pending."
+        },
+        {
+          "step": 4,
+          "action": "Receive a staff DM and click it.",
+          "expected": "/chat?dm=<sender> opens that DM and marks it read.",
+          "observed": "Web notify writes the sender profile id; openDm handles the read receipt. Live check pending."
+        },
+        {
+          "step": 5,
+          "action": "Receive an emergency-access notice and click it.",
+          "expected": "/security?event=<logId> resets the filter, scrolls to the row and flashes it.",
+          "observed": "The hook forces the All filter and keeps an older target in the preview list. Live check pending."
+        },
+        {
+          "step": 6,
+          "action": "Receive a feedback notice and click it.",
+          "expected": "/feedback#focus-<feedbackId> scrolls to and highlights the response.",
+          "observed": "Feedback rows now carry id=focus-<id> and the focus ring. Live check pending."
+        },
+        {
+          "step": 7,
+          "action": "Click a notice for a record that has since been deleted or cancelled.",
+          "expected": "Neutral 'This item is no longer available.'",
+          "observed": "useDeepLinkFocus checks the loaded ids before acting and toasts the fallback. Live check pending."
+        },
+        {
+          "step": 8,
+          "action": "Primary-click an inbox row; then middle-click another.",
+          "expected": "Primary click opens + marks read; middle click opens a new tab without touching this tab's read state.",
+          "observed": "NotificationRow Link handler from QA 1.7. Live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "QA-04 is code-complete; migration 00086 must be applied before the new trigger links exist for future notifications. Old rows still work (their links resolve to the owning page). Live browser check pending.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T07:38:00Z",
+      "completed_at": null,
+      "report": "reports/1.9-click-through-to-the-exact-record.md"
+    },
+    "2.1": {
+      "id": "2.1",
+      "section": "4",
+      "section_title": "Calendar notifications and reminders",
+      "title": "Notify on new, changed and cancelled schedules",
+      "kind": "enhancement",
+      "priority": "P1",
+      "release": "R1",
+      "effort": "2d",
+      "status": "in_progress",
+      "qa": [
+        "QA-08"
+      ],
+      "decisions": [],
+      "summary": "Schedule changes now produce calendar-scoped notifications from the database trigger (00088), linking to `/sessions?appointment=<id>` with copy that names the change: \"Session scheduled\", \"Session rescheduled\" (payload carries from -> to, rendered as `Client-4875 · 25 Nov, 2:00 AM → 26 Nov, 9:00 AM`), and \"Session cancelled by the student\" / \"Session cancelled by staff\" (never the student's reason). The insert trigger covers referral confirmations and documented follow-ups; the update trigger covers a request/assignment reaching the calendar and later moves/cancellations. Dedupe keys (`appt:<id>:scheduled`, `appt:<id>:rescheduled:<epoch>`, `appt:<id>:cancelled`) plus UNIQUE(profile_id, dedupe_key) make every retry collapse to one row per staff member. The web pages that used to fan out their own staff copies (appointment confirm/reschedule, referral reschedule, follow-up note) now stay quiet for those calendar events, so the trigger is the single writer. A pending request or a head assignment is still a queue event (it is not on the confirmed-only calendar), so it keeps its Appointments-board link; the calendar alert is written the moment that session reaches the calendar. Cancelled rows leave the calendar, so their notification opens the board row that still lists them. The Session calendar badge (confirmed sessions in the next 7 days) was already delivered by item 1.1 (00081) and is unchanged.",
+      "files": [
+        "apps/web/app/(staff)/appointments/page.tsx",
+        "apps/web/app/(staff)/referrals/page.tsx",
+        "apps/web/components/appointments/SessionNotesModal.tsx",
+        "apps/web/lib/notification-detail.ts",
+        "docs/qa/test-guides/2.1-manual-test.md"
+      ],
+      "migrations": [
+        "00088_calendar_notifications.sql"
+      ],
+      "commits": [],
+      "verification": [
+        {
+          "command": "pnpm --filter @dorsu/web typecheck",
+          "outcome": "pass - tsc --noEmit exited 0",
+          "at": "2026-12-01T08:33:00Z"
+        },
+        {
+          "command": "pnpm --filter @dorsu/web build",
+          "outcome": "pass - next build compiled all 55 routes (/sessions 15.1 kB, /appointments 18.4 kB)",
+          "at": "2026-12-01T08:40:00Z"
+        }
+      ],
+      "qa_results": {
+        "QA-08": "code-complete; scheduled/rescheduled/cancelled calendar alerts with from -> to detail, single-writer fan-out and retry dedupe; live check pending (00088 must be applied)"
+      },
+      "flow": [
+        {
+          "step": 1,
+          "action": "A student books a session; the office assigns and the counselor confirms it.",
+          "expected": "The request keeps its queue alert, and confirmation writes exactly one \"Session scheduled\" calendar alert per staff member.",
+          "observed": "00088's update trigger classifies assigned -> confirmed as `scheduled`, writes `/sessions?appointment=<id>` with `appt:<id>:scheduled`; the appointments page no longer writes a second staff copy. Live check pending."
+        },
+        {
+          "step": 2,
+          "action": "The head assigns a pending request to a counselor; the counselor confirms it.",
+          "expected": "Assignment stays on the Appointments board; the calendar alert arrives once the session is confirmed.",
+          "observed": "The update trigger skips staff actors for non-calendar moves (queue copy comes from `handleAssign`); the later confirmation is a calendar event. Live check pending."
+        },
+        {
+          "step": 3,
+          "action": "A counselor confirms a referral, minting a confirmed session.",
+          "expected": "Exactly one \"Session scheduled\" calendar alert per staff member.",
+          "observed": "The insert branch of the trigger covers confirmed inserts before the actor gate; `/sessions?appointment=<id>`. Live check pending."
+        },
+        {
+          "step": 4,
+          "action": "Reschedule a confirmed session from the calendar, appointments board, referral, or student app.",
+          "expected": "One \"Session rescheduled\" alert; the copy shows both timestamps.",
+          "observed": "Trigger payload carries `from`/`to`; `notificationDetail` renders `alias · from → to` and the description reads \"… on <to> (moved from <from>)\". Live check pending."
+        },
+        {
+          "step": 5,
+          "action": "Cancel a confirmed session as the student (mobile) and as staff.",
+          "expected": "\"Session cancelled by the student\" / \"Session cancelled by staff\", with no reason text; the link opens the cancelled row.",
+          "observed": "Trigger titles from `auth.uid()`'s role, payload is alias + time only, link `/appointments#focus-<id>` (the confirmed-only calendar drops cancelled rows). Live check pending."
+        },
+        {
+          "step": 6,
+          "action": "Repeat the same write (double-click, service retry, idempotent booking retry).",
+          "expected": "No second row for the same recipient and event.",
+          "observed": "`UNIQUE(profile_id, dedupe_key)` + `on conflict do nothing`; the update trigger also returns early when status and time are unchanged. Live check pending."
+        }
+      ],
+      "evidence": [],
+      "notes": "Interpretation: the calendar is the confirmed-session schedule, so pending/assigned rows keep their queue notifications and receive the calendar alert when the session is confirmed. That is one calendar alert per staff member per session across all three creation paths (booking, assignment, referral), and retries dedupe. Migration 00088 must be applied before the new calendar links/copy exist for future rows. Old notifications keep working (their links still resolve to the owning page). Live browser check pending.",
+      "blocked_reason": "",
+      "started_at": "2026-12-01T08:28:31Z",
+      "completed_at": null,
+      "report": "reports/2.1-notify-on-new-changed-and-cancelled-schedules.md"
+    },
+    "2.2": {
+      "id": "2.2",
+      "section": "4",
+      "section_title": "Calendar notifications and reminders",
+      "title": "Reminders at one day and thirty minutes",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R2",
+      "effort": "1–2d",
+      "status": "not_started",
+      "qa": [
+        "QA-09"
+      ],
+      "decisions": [
+        "D11"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "3.1": {
+      "id": "3.1",
+      "section": "5",
+      "section_title": "Appointments, follow-ups and booking integrity",
+      "title": "Appointments and follow-up sessions must be counted separately",
+      "kind": "defect",
+      "priority": "P0",
+      "release": "R1",
+      "effort": "1–2d",
+      "status": "not_started",
+      "qa": [
+        "QA-01"
+      ],
+      "decisions": [],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "3.2": {
+      "id": "3.2",
+      "section": "5",
+      "section_title": "Appointments, follow-ups and booking integrity",
+      "title": "One active booking per student",
+      "kind": "enhancement",
+      "priority": "P1",
+      "release": "R1",
+      "effort": "2d",
+      "status": "not_started",
+      "qa": [
+        "QA-13"
+      ],
+      "decisions": [
+        "D1"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "3.3": {
+      "id": "3.3",
+      "section": "5",
+      "section_title": "Appointments, follow-ups and booking integrity",
+      "title": "Always-visible reminder of what needs doing",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R2",
+      "effort": "2–3d",
+      "status": "not_started",
+      "qa": [
+        "QA-27"
+      ],
+      "decisions": [],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "4.1": {
+      "id": "4.1",
+      "section": "6",
+      "section_title": "Emergency access",
+      "title": "Red alert and urgent sound when an emergency is reported",
+      "kind": "enhancement",
+      "priority": "P1",
+      "release": "R1",
+      "effort": "3–4d",
+      "status": "not_started",
+      "qa": [
+        "QA-10"
+      ],
+      "decisions": [],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "4.2": {
+      "id": "4.2",
+      "section": "6",
+      "section_title": "Emergency access",
+      "title": "Screenshot evidence attached to a break-glass request",
+      "kind": "feature",
+      "priority": "P1",
+      "release": "R2",
+      "effort": "4–5d",
+      "status": "not_started",
+      "qa": [
+        "QA-11"
+      ],
+      "decisions": [
+        "D3"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "4.3": {
+      "id": "4.3",
+      "section": "6",
+      "section_title": "Emergency access",
+      "title": "Evidence is audited and cannot be deleted or replaced",
+      "kind": "feature",
+      "priority": "P1",
+      "release": "R2",
+      "effort": "1–2d",
+      "status": "not_started",
+      "qa": [
+        "QA-12"
+      ],
+      "decisions": [],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "4.4": {
+      "id": "4.4",
+      "section": "6",
+      "section_title": "Emergency access",
+      "title": "Request to block or revoke a student, with proof",
+      "kind": "decision",
+      "priority": "P1",
+      "release": "R3",
+      "effort": "5–7d",
+      "status": "not_started",
+      "qa": [
+        "QA-28"
+      ],
+      "decisions": [
+        "D4"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "5.1": {
+      "id": "5.1",
+      "section": "7",
+      "section_title": "Chat and referrals",
+      "title": "Student can chat any counselor without booking first",
+      "kind": "decision",
+      "priority": "P1",
+      "release": "R2",
+      "effort": "3–4d",
+      "status": "not_started",
+      "qa": [
+        "QA-19"
+      ],
+      "decisions": [
+        "D5"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "5.2": {
+      "id": "5.2",
+      "section": "7",
+      "section_title": "Chat and referrals",
+      "title": "Guidance head can also receive student chats",
+      "kind": "decision",
+      "priority": "P1",
+      "release": "R2",
+      "effort": "2–3d",
+      "status": "not_started",
+      "qa": [
+        "QA-20"
+      ],
+      "decisions": [
+        "D6"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "5.3": {
+      "id": "5.3",
+      "section": "7",
+      "section_title": "Chat and referrals",
+      "title": "Notify the student when a faculty member refers them",
+      "kind": "enhancement",
+      "priority": "P1",
+      "release": "R1",
+      "effort": "1d",
+      "status": "not_started",
+      "qa": [
+        "QA-14"
+      ],
+      "decisions": [
+        "D7"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "6.1": {
+      "id": "6.1",
+      "section": "8",
+      "section_title": "Identity, student profile, clinical flow and mobile delivery",
+      "title": "Alias changes after an identity reveal",
+      "kind": "decision",
+      "priority": "P1",
+      "release": "R3",
+      "effort": "3–4d",
+      "status": "not_started",
+      "qa": [
+        "QA-17"
+      ],
+      "decisions": [
+        "D8"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "6.2": {
+      "id": "6.2",
+      "section": "8",
+      "section_title": "Identity, student profile, clinical flow and mobile delivery",
+      "title": "Student-controlled identity reveal",
+      "kind": "decision",
+      "priority": "P1",
+      "release": "R3",
+      "effort": "4–5d",
+      "status": "not_started",
+      "qa": [
+        "QA-18"
+      ],
+      "decisions": [
+        "D9"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "6.3": {
+      "id": "6.3",
+      "section": "8",
+      "section_title": "Identity, student profile, clinical flow and mobile delivery",
+      "title": "Require birthday, gender and contact number",
+      "kind": "enhancement",
+      "priority": "P2",
+      "release": "R1",
+      "effort": "2–3d",
+      "status": "not_started",
+      "qa": [
+        "QA-16"
+      ],
+      "decisions": [],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "6.4": {
+      "id": "6.4",
+      "section": "8",
+      "section_title": "Identity, student profile, clinical flow and mobile delivery",
+      "title": "“Pre-session check-in missing” after the student already checked in",
+      "kind": "defect",
+      "priority": "P0",
+      "release": "R1",
+      "effort": "2–3d",
+      "status": "not_started",
+      "qa": [
+        "QA-15"
+      ],
+      "decisions": [
+        "D2"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "6.5": {
+      "id": "6.5",
+      "section": "8",
+      "section_title": "Identity, student profile, clinical flow and mobile delivery",
+      "title": "Counselor-to-counselor transfer",
+      "kind": "decision",
+      "priority": "P2",
+      "release": "R3",
+      "effort": "3–4d",
+      "status": "not_started",
+      "qa": [
+        "QA-21"
+      ],
+      "decisions": [
+        "D12"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    },
+    "6.6": {
+      "id": "6.6",
+      "section": "8",
+      "section_title": "Identity, student profile, clinical flow and mobile delivery",
+      "title": "Push notifications on the student app",
+      "kind": "feature",
+      "priority": "P1",
+      "release": "R3",
+      "effort": "4–6d",
+      "status": "not_started",
+      "qa": [
+        "QA-22"
+      ],
+      "decisions": [
+        "D14"
+      ],
+      "summary": "",
+      "files": [],
+      "migrations": [],
+      "commits": [],
+      "verification": [],
+      "qa_results": {},
+      "flow": [],
+      "evidence": [],
+      "notes": "",
+      "blocked_reason": "",
+      "started_at": null,
+      "completed_at": null,
+      "report": null
+    }
+  },
+  "build": {
+    "ref": "main @ f9b1e40 + QA 1.1–1.3 working tree (one badge per sidebar row)",
+    "built_at": "2026-12-01T08:47:38Z",
+    "pdf": "Chekie-QA-Response-2026-12-01.pdf"
+  }
+}

@@ -100,12 +100,35 @@ export async function POST(request: Request) {
   const { data: profile } = await admin.from("profiles").select("full_name, email").eq("id", s.profile_id).single();
   const p = (profile ?? {}) as { full_name: string | null; email?: string };
 
+  // Stamp the reveal so the counselor's sidebar counter drops to zero
+  // immediately instead of lingering for the rest of the 30-minute window
+  // (00090). Idempotent: a second reveal keeps the first timestamp.
+  await admin
+    .from("break_glass_logs")
+    .update({ revealed_at: new Date().toISOString() })
+    .eq("id", (grant as { id: string }).id)
+    .is("revealed_at", null);
+
+  // Retire the alias the accessor just tied to an identity (00095). Routine
+  // surfaces (appointments, referrals, chat, reports, notifications) read
+  // students.anonymous_alias, so they show a value the accessor has never
+  // associated with this person. Best-effort: a failed rotation must never
+  // block a crisis reveal.
+  const { data: rotatedAlias, error: rotateError } = await admin.rpc(
+    "rotate_student_alias",
+    { p_student_id: parsed.data.studentId },
+  );
+  const aliasRetired = !rotateError && typeof rotatedAlias === "string";
+
   await admin.from("audit_logs").insert({
     actor_profile_id: caller.id,
     action: "break_glass.reveal",
     entity: "students",
     entity_id: parsed.data.studentId,
-    metadata: { break_glass_id: (grant as { id: string }).id },
+    metadata: {
+      break_glass_id: (grant as { id: string }).id,
+      alias_rotated: aliasRetired,
+    },
   });
 
   return NextResponse.json({
@@ -118,7 +141,11 @@ export async function POST(request: Request) {
       yearLevel: s.year_level,
       college: s.college,
       contactNo: s.contact_no,
+      // The alias is the one that was current at reveal time. When the
+      // rotation succeeded it is now retired; the new alias is deliberately
+      // never returned, so the accessor cannot attach it to this identity.
       alias: s.anonymous_alias,
+      aliasRetired,
     },
     expiresAt: (grant as { expires_at: string }).expires_at,
   });

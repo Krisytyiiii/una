@@ -2,22 +2,27 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Bell, ChevronDown } from "lucide-react";
+import { Bell, ChevronDown, Flame } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   NOTIFICATIONS_BOARD_KEY,
+  NOTIFICATION_COUNTS_KEY,
+  fetchOlderNotifications,
+  useNotificationCounts,
   useNotificationsBoard,
   type NotificationsBoardData,
   type NotificationsRow,
 } from "@/lib/hooks/use-notifications-board";
-import { markAllInformationalRead, markNotificationRead } from "@dorsu/shared-services";
+import { markAllRead, groupNotifications, DEFAULT_NOTIFICATION_GROUP_WINDOW_HOURS } from "@dorsu/shared-services";
 import { SIDEBAR_COUNTS_KEY } from "@/lib/hooks/use-sidebar-counts";
+import { useRealtime } from "@/components/shared/realtime-provider";
 import { patchBoard } from "@/lib/patch-board";
 import { HoverMenu } from "@/components/shared/hover-menu";
-import { Button, Card, Input } from "@/components/ui/primitives";
-import { NotificationRow, TYPE_META } from "@/components/notifications/NotificationRow";
+import { Button, Badge, Card, Input } from "@/components/ui/primitives";
+import { NotificationRow, NOTIFICATION_LEGEND, TYPE_META } from "@/components/notifications/NotificationRow";
+import { timeAgo } from "@/lib/format";
 
 type Notice = NotificationsRow;
 
@@ -26,14 +31,21 @@ const EMPTY_ROWS: Notice[] = [];
 /** Shared /notifications — owner-scoped inbox with filters and mark-all-read. */
 export default function NotificationsPage() {
   const qc = useQueryClient();
+  const { refreshUnread, markRead: markNoticeRead } = useRealtime();
   const { data: board, isLoading, isError } = useNotificationsBoard();
+  const { data: counts } = useNotificationCounts();
   const rows = board?.rows ?? EMPTY_ROWS;
   const loading = isLoading && !board;
   const [readFilter, setReadFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [busyAll, setBusyAll] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [markingRead, setMarkingRead] = useState<string | null>(null);
+  const [readAnnouncement, setReadAnnouncement] = useState("");
+  // Collapsed by default: a group shows one row until the reader expands it,
+  // and every child keeps its own row, link and read state (QA 1.6).
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   // Stats live in a floating panel — same hover/click behavior as the
   // /appointments Stats menu. Closes on mouse leave, outside click, or Escape.
@@ -88,7 +100,6 @@ export default function NotificationsPage() {
     return {
       total: rows.length,
       unread: unread.length,
-      informationalUnread: unread.filter((n) => !n.is_action_required).length,
       today: rows.filter((n) => new Date(n.created_at).getTime() >= todayStart.getTime()).length,
       types: [...byType.entries()]
         .map(([type, count]) => ({ type, count, ...(TYPE_META[type] ?? { label: type, icon: Bell, tone: "info" as const }) }))
@@ -106,8 +117,30 @@ export default function NotificationsPage() {
       })
       .filter((n) => (typeFilter === "all" ? true : n.type === typeFilter))
       .filter((n) => (!q ? true : `${n.title} ${n.body ?? ""}`.toLowerCase().includes(q)))
-      .sort((a, b) => Number(a.is_read) - Number(b.is_read) || +new Date(b.created_at) - +new Date(a.created_at));
+      // Newest-first (QA 1.6): grouping depends on consecutive arrivals, so an
+      // unread-first resort here would split groups unpredictably.
+      .sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
   }, [rows, readFilter, typeFilter, query]);
+
+  const grouped = useMemo(
+    () => groupNotifications(visible, { windowHours: DEFAULT_NOTIFICATION_GROUP_WINDOW_HOURS }),
+    [visible],
+  );
+
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  // Exact All/Unread totals (head counts) — never the length of the loaded
+  // page, so 350 unread reads 350 even when 50 rows are on screen (QA 1.5).
+  const totalCount = counts?.total ?? stats.total;
+  const unreadCount = counts?.unread ?? stats.unread;
+  const readCount = Math.max(0, totalCount - unreadCount);
 
   const snapshot = () => qc.getQueryData<NotificationsBoardData>([...NOTIFICATIONS_BOARD_KEY]);
   const restore = (prev: NotificationsBoardData | undefined) => {
@@ -117,42 +150,71 @@ export default function NotificationsPage() {
   const markRead = async (id: string) => {
     if (markingRead) return;
     setMarkingRead(id);
-    const prev = snapshot();
-    patchBoard<NotificationsBoardData>(qc, [...NOTIFICATIONS_BOARD_KEY], (prev) => ({ ...prev, rows: prev.rows.map((n) => (n.id === id ? { ...n, is_read: true } : n)) }));
-    try {
-      await markNotificationRead(createClient(), id);
-    } catch {
-      restore(prev);
-      toast.error("Couldn't mark that read — please try again.");
-    } finally {
-      setMarkingRead(null);
-    }
+    const link = rows.find((n) => n.id === id)?.link ?? null;
+    // Shared optimistic path (QA 1.7): clears the row, bell dot and sidebar
+    // badge before the write returns, then re-reads on failure.
+    const ok = await markNoticeRead(id, link);
+    if (!ok) toast.error("Couldn't mark that read — please try again.");
+    else setReadAnnouncement("Notification marked as read.");
+    setMarkingRead(null);
   };
 
-  const markAllRead = async () => {
-    if (!rows.some((n) => !n.is_read && !n.is_action_required)) return;
+  const markAllAsRead = async () => {
+    if (!unreadCount) return;
     setBusyAll(true);
     const prev = snapshot();
-    // Action-required requests stay unread: dismissing the inbox must never
-    // erase a student waiting for triage (00063).
+    // The inbox is informational, so a blanket "mark all read" clears every
+    // unread row, including appointment notices. The triage queue lives on the
+    // appointments/referrals tables and keeps its own sidebar badge (00081),
+    // so nothing waiting for action disappears from the board.
     patchBoard<NotificationsBoardData>(qc, [...NOTIFICATIONS_BOARD_KEY], (prev) => ({
       ...prev,
       rows: prev.rows.map((n) =>
-        n.is_action_required ? n : { ...n, is_read: true, read_at: new Date().toISOString() }
+        n.is_read ? n : { ...n, is_read: true, read_at: new Date().toISOString() }
       ),
     }));
     try {
-      // Server-side RPC: clears every informational row, not just the 50
-      // loaded here, and applies the same action-required guard.
-      await markAllInformationalRead(createClient());
-      await qc.invalidateQueries({ queryKey: [...NOTIFICATIONS_BOARD_KEY] });
-      await qc.invalidateQueries({ queryKey: [...SIDEBAR_COUNTS_KEY] });
-      toast.success("Inbox cleared — everything informational is read.");
+      // Server-side update: clears every unread row, not just the 50 loaded here.
+      const cleared = await markAllRead(createClient());
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [...NOTIFICATIONS_BOARD_KEY] }),
+        qc.invalidateQueries({ queryKey: [...NOTIFICATION_COUNTS_KEY] }),
+        qc.invalidateQueries({ queryKey: [...SIDEBAR_COUNTS_KEY] }),
+      ]);
+      await refreshUnread();
+      toast.success(
+        cleared > 0
+          ? `Marked ${cleared} update${cleared === 1 ? "" : "s"} read.`
+          : "Nothing to clear — your inbox is already read."
+      );
     } catch {
       restore(prev);
       toast.error("Some items couldn't be marked read.");
     } finally {
       setBusyAll(false);
+    }
+  };
+
+  const loadMore = async () => {
+    if (!board?.hasMore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchOlderNotifications(board.nextCursor);
+      qc.setQueryData<NotificationsBoardData>([...NOTIFICATIONS_BOARD_KEY], (prev) => {
+        if (!prev) return prev;
+        const seen = new Set(prev.rows.map((r) => r.id));
+        const older = (page.rows as NotificationsRow[]).filter((r) => !seen.has(r.id));
+        return {
+          ...prev,
+          rows: [...prev.rows, ...older],
+          nextCursor: page.nextCursor,
+          hasMore: page.hasMore,
+        };
+      });
+    } catch {
+      toast.error("Couldn't load older notifications — please try again.");
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -163,14 +225,17 @@ export default function NotificationsPage() {
   };
 
   const statCards: { label: string; value: number; pick: (() => void) | null }[] = [
-    { label: "Total", value: stats.total, pick: resetFilters },
-    { label: "Unread", value: stats.unread, pick: () => setReadFilter("unread") },
+    { label: "Total", value: totalCount, pick: resetFilters },
+    { label: "Unread", value: unreadCount, pick: () => setReadFilter("unread") },
     { label: "Today", value: stats.today, pick: null },
     { label: "Types active", value: stats.types.length, pick: null },
   ];
 
   return (
     <div className="space-y-4">
+      <span className="sr-only" role="status" aria-live="polite">
+        {readAnnouncement}
+      </span>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">Notifications</h1>
@@ -234,14 +299,75 @@ export default function NotificationsPage() {
               </div>
             )}
           </div>
-          <Button variant="outline" size="sm" loading={busyAll} disabled={busyAll || !stats.informationalUnread} onClick={markAllRead}>
-            {busyAll ? "Clearing…" : `Mark all read (${stats.informationalUnread})`}
+          <Button variant="outline" size="sm" loading={busyAll} disabled={busyAll || !unreadCount} onClick={markAllAsRead}>
+            {busyAll ? "Clearing…" : `Mark all read (${unreadCount})`}
           </Button>
         </div>
       </div>
 
       {/* Inbox — filters live inside, above the list */}
       <Card className="p-0">
+        {/* Legend (QA 1.3): decode the icon/colour once. Derived from the same
+            TYPE_META the rows render, so the two cannot drift apart. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-ink/10 px-4 py-3 sm:px-5">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">Legend</span>
+          {NOTIFICATION_LEGEND.map((item) => {
+            const LegendIcon = item.icon;
+            return (
+              <span
+                key={item.key}
+                className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-muted"
+              >
+                <LegendIcon
+                  aria-hidden
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    item.tone === "danger"
+                      ? "text-red-600"
+                      : item.tone === "warning"
+                        ? "text-yellow-700"
+                        : item.tone === "success"
+                          ? "text-green-700"
+                          : "text-primary-600"
+                  )}
+                />
+                {item.label}
+                {item.key === "escalated" && (
+                  <span aria-hidden className="ml-0.5 h-3 w-1 rounded-sm bg-red-600" />
+                )}
+              </span>
+            );
+          })}
+        </div>
+        {/* All / Unread / Read tabs. Counts are exact head counts, and the
+            switch is a client-side filter over the loaded pages — no refetch,
+            no scroll jump (QA 1.5). */}
+        <div role="tablist" aria-label="Filter notifications by read state" className="flex flex-wrap items-center gap-1 border-b border-ink/10 px-4 py-2 sm:px-5">
+          {([
+            { id: "all", label: "All", value: totalCount },
+            { id: "unread", label: "Unread", value: unreadCount },
+            { id: "read", label: "Read", value: readCount },
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={readFilter === t.id}
+              onClick={() => setReadFilter(t.id)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400",
+                readFilter === t.id
+                  ? "bg-primary-50 text-primary-800"
+                  : "text-ink-muted hover:bg-ink/[0.04] hover:text-ink"
+              )}
+            >
+              {t.label}
+              <span className={cn("text-[11px] font-bold", readFilter === t.id ? "text-primary-600" : "text-ink-faint")}>
+                {t.value}
+              </span>
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-3 p-4 sm:px-5">
           <Input
             placeholder="Search title or message…"
@@ -251,26 +377,13 @@ export default function NotificationsPage() {
           />
           <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
             <HoverMenu
-              ariaLabel="Filter by status"
-              buttonLabel={
-                <>Status: {readFilter === "all" ? "All" : readFilter === "unread" ? "Unread" : "Read"}</>
-              }
-              options={[
-                { value: "all", label: "All" },
-                { value: "unread", label: `Unread · ${stats.unread}` },
-                { value: "read", label: "Read" },
-              ]}
-              value={readFilter}
-              onPick={setReadFilter}
-            />
-            <HoverMenu
               ariaLabel="Filter by type"
               align="right"
               buttonLabel={
                 <>Type: {typeFilter === "all" ? "All" : (TYPE_META[typeFilter]?.label ?? typeFilter)}</>
               }
               options={[
-                { value: "all", label: `All types · ${stats.total}` },
+                { value: "all", label: `All types · ${totalCount}` },
                 ...stats.types.map((t) => ({ value: t.type, label: `${t.label} · ${t.count}` })),
               ]}
               value={typeFilter}
@@ -279,7 +392,7 @@ export default function NotificationsPage() {
           </div>
         </div>
         <p className="px-4 text-xs font-medium text-ink-faint sm:px-5">
-          Showing {visible.length} of {rows.length} notifications · unread first.
+          Showing {visible.length} of {rows.length} loaded · {totalCount} total · newest first.
         </p>
         <div className="mt-3 px-2 pb-2">
         {loading && (
@@ -295,15 +408,103 @@ export default function NotificationsPage() {
           </p>
         )}
         <ul className="divide-y divide-ink/10">
-          {visible.map((n) => (
-            <NotificationRow
-              key={n.id}
-              notice={n}
-              markingRead={markingRead === n.id}
-              onMarkRead={markRead}
-            />
-          ))}
+          {grouped.map((entry) => {
+            if (entry.kind === "single") {
+              const n = entry.row;
+              return (
+                <NotificationRow
+                  key={n.id}
+                  notice={n}
+                  markingRead={markingRead === n.id}
+                  onMarkRead={markRead}
+                />
+              );
+            }
+            const meta = TYPE_META[entry.type] ?? { label: entry.type, icon: Bell, tone: "info" as const };
+            const Icon = entry.urgent ? Flame : meta.icon;
+            const expanded = expandedGroups.has(entry.key);
+            return (
+              <li key={entry.key} className="py-1">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => toggleGroup(entry.key)}
+                  className={cn(
+                    "flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left transition-colors hover:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400",
+                    entry.urgent
+                      ? "border-l-4 border-red-600 bg-red-50/50 pl-2"
+                      : entry.unread
+                        ? "bg-blue-50/60"
+                        : ""
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+                      entry.urgent
+                        ? "bg-red-600 text-white"
+                        : entry.unread
+                          ? "bg-primary-600 text-white"
+                          : "bg-ink/10 text-ink-muted"
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 leading-snug">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={cn(
+                          "truncate text-sm",
+                          entry.unread && !entry.urgent ? "font-bold text-ink" : "font-semibold text-ink-soft"
+                        )}
+                      >
+                        {meta.label} update ({entry.items.length})
+                      </span>
+                      <Badge tone={entry.urgent ? "danger" : meta.tone}>
+                        {entry.urgent ? "Escalated" : meta.label}
+                      </Badge>
+                    </span>
+                    <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-muted">
+                      {entry.items.length} updates on the same record · newest {timeAgo(entry.latestAt)}
+                    </span>
+                    <span className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-bold text-primary-600">
+                      {expanded ? "Hide updates" : "Show updates"}
+                      <ChevronDown
+                        aria-hidden
+                        className={cn("h-3.5 w-3.5 transition-transform duration-200", expanded && "rotate-180")}
+                      />
+                    </span>
+                  </span>
+                  {entry.unread && (
+                    <span aria-label="Unread" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-primary-600" />
+                  )}
+                </button>
+                {expanded && (
+                  <ul className="ml-4 mt-1 space-y-1 border-l border-ink/10 pl-2">
+                    {entry.items.map((n) => (
+                      <NotificationRow
+                        key={n.id}
+                        notice={n}
+                        markingRead={markingRead === n.id}
+                        onMarkRead={markRead}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ul>
+        {/* Keyset "Load more" — appends the next older page instead of
+            refetching, so the rows already on screen never shift (QA 1.5). */}
+        {board?.hasMore && (
+          <div className="flex justify-center border-t border-ink/10 px-4 py-3">
+            <Button variant="outline" size="sm" loading={loadingMore} onClick={() => void loadMore()}>
+              {loadingMore ? "Loading…" : "Load older notifications"}
+            </Button>
+          </div>
+        )}
         </div>
       </Card>
     </div>

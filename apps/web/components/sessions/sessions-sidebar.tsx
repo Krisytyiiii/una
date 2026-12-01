@@ -86,7 +86,7 @@ export function SessionsSidebar({
                         month: "short",
                         day: "numeric",
                       })}
-                      <span aria-hidden>·</span>
+                      <span aria-hidden className="text-ink-faint">,</span>
                       {s.mode === "online" ? "Online" : "In person"}
                     </span>
                   </span>
@@ -190,7 +190,7 @@ export function SessionsSidebar({
                           <MapPin className="h-2.5 w-2.5 shrink-0" aria-hidden />
                         )}
                         {s.mode === "online" ? "Online" : "In person"}
-                        {counselor ? ` · ${counselor}` : ""}
+                        {counselor ? ` (${counselor})` : ""}
                       </span>
                     </span>
                     <ChevronRight

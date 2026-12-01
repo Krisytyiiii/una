@@ -30,9 +30,11 @@ import LogOut from 'lucide-react-native/icons/log-out';
 import Mail from 'lucide-react-native/icons/mail';
 import Megaphone from 'lucide-react-native/icons/megaphone';
 import MessageCircle from 'lucide-react-native/icons/message-circle';
+import Pencil from 'lucide-react-native/icons/pencil';
 import Phone from 'lucide-react-native/icons/phone';
 import School from 'lucide-react-native/icons/school';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
+import User from 'lucide-react-native/icons/user';
 import {
   removeAvatar,
   setAvatarSharing,
@@ -41,6 +43,7 @@ import {
 } from '@dorsu/shared-services';
 import { getSupabase } from '@/lib/supabase/client';
 import { errorMessage } from '@/lib/errors';
+import { formatBirthdateDisplay, ageFromBirthdate } from '@/lib/student-format';
 import { useNotificationCount } from '@/lib/notifications-context';
 import {
   colors,
@@ -75,6 +78,8 @@ type Me = {
   yearLevel: string;
   college: string;
   contactNo: string;
+  gender: 'male' | 'female' | 'prefer_not_to_say' | null;
+  birthdate: string | null;
   createdAt: string | null;
 };
 
@@ -94,6 +99,12 @@ const ROLE_LABEL: Record<string, string> = {
   admin: 'Admin',
   guidance_personnel: 'Guidance Personnel',
   faculty: 'Faculty',
+};
+
+const GENDER_LABEL: Record<string, string> = {
+  male: 'Male',
+  female: 'Female',
+  prefer_not_to_say: 'Prefer not to say',
 };
 
 function decodeBase64(base64: string): Uint8Array {
@@ -306,6 +317,7 @@ export default function Profile() {
   const { unread } = useNotificationCount();
   const [me, setMe] = useState<Me | null>(null);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
+  const [hasActiveBooking, setHasActiveBooking] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<'photo' | 'share' | null>(null);
@@ -338,6 +350,7 @@ export default function Profile() {
       if (!user) {
         setMe(null);
         setStats(EMPTY_STATS);
+        setHasActiveBooking(false);
         setError('');
         return;
       }
@@ -353,7 +366,7 @@ export default function Profile() {
         supabase
           .from('students')
           .select(
-            'id, student_no, program, year_level, college, contact_no, anonymous_alias',
+            'id, student_no, program, year_level, college, contact_no, gender, birthdate, anonymous_alias',
           )
           .eq('profile_id', user.id)
           .maybeSingle(),
@@ -377,11 +390,14 @@ export default function Profile() {
         year_level: string | null;
         college: string | null;
         contact_no: string | null;
+        gender: 'male' | 'female' | 'prefer_not_to_say' | null;
+        birthdate: string | null;
         anonymous_alias: string | null;
       } | null;
 
       // Stats are best-effort: a profile must still render if these reads fail.
       let nextStats = EMPTY_STATS;
+      setHasActiveBooking(false);
       if (s?.id) {
         try {
           const [apptRes, pssRes] = await Promise.all([
@@ -408,6 +424,7 @@ export default function Profile() {
             completed: rows.filter((r) => r.status === 'completed').length,
             checkins: pssRes.count ?? 0,
           };
+          setHasActiveBooking(rows.some((r) => ACTIVE.includes(r.status)));
         } catch {
           nextStats = EMPTY_STATS;
         }
@@ -429,6 +446,8 @@ export default function Profile() {
         yearLevel: s?.year_level ?? '',
         college: s?.college ?? '',
         contactNo: s?.contact_no ?? '',
+        gender: s?.gender ?? null,
+        birthdate: s?.birthdate ?? null,
         createdAt: p?.created_at ?? null,
       });
       setStats(nextStats);
@@ -640,6 +659,27 @@ export default function Profile() {
                 muted: !me.contactNo,
                 icon: <Phone size={15} color={colors.blue} />,
               },
+              {
+                label: 'Gender',
+                value: me.gender ? (GENDER_LABEL[me.gender] ?? me.gender) : 'Not set',
+                muted: !me.gender,
+                icon: <User size={15} color={colors.blue} />,
+              },
+              {
+                label: 'Birthdate',
+                value: me.birthdate ? formatBirthdateDisplay(me.birthdate) : 'Not set',
+                muted: !me.birthdate,
+                icon: <CalendarDays size={15} color={colors.blue} />,
+              },
+              {
+                label: 'Age',
+                value:
+                  ageFromBirthdate(me.birthdate) !== null
+                    ? `${ageFromBirthdate(me.birthdate)} years old`
+                    : 'Not set',
+                muted: ageFromBirthdate(me.birthdate) === null,
+                icon: <User size={15} color={colors.blue} />,
+              },
             ]
           : []),
       ]
@@ -792,14 +832,25 @@ export default function Profile() {
 
                   <SectionTitle>Quick actions</SectionTitle>
                   <View style={styles.actions}>
-                    <ActionTile
-                      icon={<CalendarDays size={17} color={colors.ink} />}
-                      label="Book"
-                      sub="New session"
-                      tint={colors.sunSoft}
-                      iconColor={colors.ink}
-                      onPress={() => router.push('/book')}
-                    />
+                    {hasActiveBooking ? (
+                      <ActionTile
+                        icon={<CalendarDays size={17} color={colors.ink} />}
+                        label="Sessions"
+                        sub="Active booking"
+                        tint={colors.sunSoft}
+                        iconColor={colors.ink}
+                        onPress={() => router.push('/(tabs)/sessions')}
+                      />
+                    ) : (
+                      <ActionTile
+                        icon={<CalendarDays size={17} color={colors.ink} />}
+                        label="Book"
+                        sub="New session"
+                        tint={colors.sunSoft}
+                        iconColor={colors.ink}
+                        onPress={() => router.push('/book')}
+                      />
+                    )}
                     <ActionTile
                       icon={<ClipboardList size={17} color={colors.blue} />}
                       label="Check in"
@@ -818,7 +869,21 @@ export default function Profile() {
                     />
                   </View>
 
-                  <SectionTitle>About you</SectionTitle>
+                  <View style={styles.sectionRow}>
+                    <SectionTitle>About you</SectionTitle>
+                    {isStudent ? (
+                      <Pressable
+                        onPress={() => router.push('/edit-profile')}
+                        hitSlop={hitSlop}
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit your personal details"
+                        style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
+                      >
+                        <Pencil size={12} color={colors.blue} />
+                        <Text style={styles.editBtnText}>Edit</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                   <Card style={styles.infoCard}>
                     {details.map((row, index) => (
                       <InfoRow
@@ -831,8 +896,9 @@ export default function Profile() {
                       />
                     ))}
                     <Text style={styles.infoNote}>
-                      Details come from your DOrSU record. Contact the Guidance Office if
-                      something needs updating.
+                      {isStudent
+                        ? 'You can edit your personal details. Program, year level and college come from your DOrSU record.'
+                        : 'Details come from your DOrSU record. Contact the Guidance Office if something needs updating.'}
                     </Text>
                   </Card>
 
@@ -1178,6 +1244,25 @@ const styles = StyleSheet.create({
     fontSize: fontSize.lg,
     color: colors.ink,
     marginTop: spacing.xs,
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  editBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: colors.sky,
+  },
+  editBtnText: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.xs,
+    color: colors.blue,
   },
 
   /* ------------------------------ actions -------------------------------- */

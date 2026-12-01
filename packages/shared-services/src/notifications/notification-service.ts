@@ -1,4 +1,5 @@
 import type { DbClient } from "../platform";
+import type { NotificationPayload } from "@dorsu/shared-types";
 import { isUniqueViolation } from "../platform";
 
 /**
@@ -17,6 +18,8 @@ export async function createNotification(
     body?: string | null;
     link?: string | null;
     dedupeKey?: string | null;
+    /** Structured detail only — never prose or clinical content (00082). */
+    payload?: NotificationPayload | null;
   },
 ) {
   const { data, error } = await db
@@ -28,6 +31,7 @@ export async function createNotification(
       body: input.body ?? null,
       link: input.link ?? null,
       dedupe_key: input.dedupeKey ?? null,
+      payload: input.payload ?? null,
     })
     .select()
     .single();
@@ -105,6 +109,26 @@ export async function markAllInformationalRead(db: DbClient): Promise<number> {
   return typeof data === "number" ? data : 0;
 }
 
+/**
+ * "Mark all as read" for the inbox as a whole — clears every unread row the
+ * caller owns, including appointment notices the DB flags action-required.
+ *
+ * Those notices are informational: the real triage queue is derived from the
+ * appointments/referrals tables (00081 sidebar_counts), so dismissing the
+ * inbox never hides a student waiting for triage — the Appointments badge and
+ * board still show it. Owner scoping comes from the notifications_update_own
+ * RLS policy; the is_read guard keeps the write small.
+ */
+export async function markAllRead(db: DbClient): Promise<number> {
+  const { data, error } = await db
+    .from("notifications")
+    .update({ is_read: true, read_at: new Date().toISOString() })
+    .eq("is_read", false)
+    .select("id");
+  if (error) throw error;
+  return (data ?? []).length;
+}
+
 /** List a user's notifications newest-first (pure read). */
 export async function listNotifications(db: DbClient, profileId: string) {
   const { data, error } = await db
@@ -115,6 +139,75 @@ export async function listNotifications(db: DbClient, profileId: string) {
     .limit(50);
   if (error) throw error;
   return data;
+}
+
+/** Keyset position for the next page of the inbox (created_at desc, id desc). */
+export type NotificationCursor = { created_at: string; id: string };
+
+const NOTIFICATION_PAGE_COLUMNS =
+  "id, type, title, body, link, dedupe_key, is_read, created_at, payload, is_action_required, read_at, ref_type, ref_id";
+
+/**
+ * One page of the caller's inbox, newest first. Keyset (created_at, id) rather
+ * than OFFSET so new arrivals never shift the rows already on screen and the
+ * last page is reached without a count scan (QA 1.5).
+ */
+export async function listNotificationsPage(
+  db: DbClient,
+  input: { limit?: number; cursor?: NotificationCursor | null } = {},
+) {
+  const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
+  let query = db
+    .from("notifications")
+    .select(NOTIFICATION_PAGE_COLUMNS)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (input.cursor) {
+    const { created_at, id } = input.cursor;
+    query = query.or(
+      `created_at.lt.${created_at},and(created_at.eq.${created_at},id.lt.${id})`,
+    );
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = (data ?? []) as {
+    id: string;
+    created_at: string;
+    is_read: boolean;
+  }[];
+  const last = rows[rows.length - 1];
+  return {
+    rows,
+    nextCursor: last ? { created_at: last.created_at, id: last.id } : null,
+    hasMore: rows.length === limit,
+  };
+}
+
+/**
+ * Exact head count (no rows transferred, no 200/50 cap) — the number the tabs
+ * and the bell badge display. RLS scopes it to the caller.
+ */
+export async function countNotifications(
+  db: DbClient,
+  input: { unreadOnly?: boolean } = {},
+): Promise<number> {
+  let query = db
+    .from("notifications")
+    .select("id", { count: "exact", head: true });
+  if (input.unreadOnly) query = query.eq("is_read", false);
+  const { count, error } = await query;
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** Total + unread for the caller in one call (two head counts). */
+export async function notificationCounts(db: DbClient) {
+  const [total, unread] = await Promise.all([
+    countNotifications(db),
+    countNotifications(db, { unreadOnly: true }),
+  ]);
+  return { total, unread };
 }
 
 /**

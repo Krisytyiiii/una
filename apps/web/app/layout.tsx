@@ -8,6 +8,7 @@ import { QueryProvider } from "@/components/providers/query-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { RoutePendingProvider } from "@/components/shared/route-pending";
 import { RealtimeProvider } from "@/components/shared/realtime-provider";
+import { NotificationSoundProvider } from "@/components/shared/notification-sound";
 
 const roboto = Roboto({
   subsets: ["latin"],
@@ -61,9 +62,13 @@ export default function RootLayout({
           <QueryProvider>
             {/* One realtime channel per session lives here — bell counts,
                 toasts, and inbox patches for every page, no per-page channels. */}
-            <RealtimeProvider>
-              <RoutePendingProvider>{children}</RoutePendingProvider>
-            </RealtimeProvider>
+            {/* Sound preference sits above realtime so an INSERT can play one
+                tone per event without any per-page audio code. */}
+            <NotificationSoundProvider>
+              <RealtimeProvider>
+                <RoutePendingProvider>{children}</RoutePendingProvider>
+              </RealtimeProvider>
+            </NotificationSoundProvider>
           </QueryProvider>
         </ThemeProvider>
         {/* App-wide toasts — top-right, 2s auto-dismiss, closable (see globals.css). */}

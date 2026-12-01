@@ -40,15 +40,28 @@ export async function finishOAuthAccount(supabase: TypedSupabaseClient): Promise
 
   const { data, error } = await supabase
     .from('students')
-    .select('student_no, program, year_level')
+    .select('student_no, program, year_level, contact_no, gender, birthdate')
     .eq('profile_id', user.id)
     .maybeSingle();
   if (error) return { ok: false, error: error.message };
 
   const row = data as
-    | { student_no: string | null; program: string | null; year_level: string | null }
+    | {
+        student_no: string | null;
+        program: string | null;
+        year_level: string | null;
+        contact_no: string | null;
+        gender: string | null;
+        birthdate: string | null;
+      }
     | null;
-  const needsStudentDetails = !row?.student_no || !row?.program || !row?.year_level;
+  const needsStudentDetails =
+    !row?.student_no ||
+    !row?.program ||
+    !row?.year_level ||
+    !row?.contact_no ||
+    !row?.gender ||
+    !row?.birthdate;
 
   return { ok: true, needsStudentDetails, fullName };
 }
@@ -60,9 +73,10 @@ export async function saveStudentDetails(
     studentNo: string;
     program: string;
     yearLevel: string;
-    /** Optional signup demographics (00079) — only written when provided. */
+    /** Signup demographics (00079) — required in the mobile form. */
     gender?: 'male' | 'female' | 'prefer_not_to_say';
     birthdate?: string;
+    contactNo?: string;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const {
@@ -76,6 +90,7 @@ export async function saveStudentDetails(
       student_no: input.studentNo,
       program: input.program,
       year_level: input.yearLevel,
+      ...(input.contactNo ? { contact_no: input.contactNo } : {}),
       ...(input.gender ? { gender: input.gender } : {}),
       ...(input.birthdate ? { birthdate: input.birthdate } : {}),
     })

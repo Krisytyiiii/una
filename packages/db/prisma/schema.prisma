@@ -185,6 +185,8 @@ model Profile {
   approvalStatus      String   @default("approved") @map("approval_status") @db.Text
   approvedBy          String?  @map("approved_by") @db.Uuid
   approvedAt          DateTime? @map("approved_at") @db.Timestamptz(6)
+  // 00085: QA 1.8 soft notification sound preference (D10 default on).
+  notificationSoundEnabled Boolean @default(true) @map("notification_sound_enabled")
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -201,6 +203,7 @@ model Profile {
   breakGlassAccessed    BreakGlassLog[]    @relation("BreakGlassAccessor")
   breakGlassReviewed    BreakGlassLog[]    @relation("BreakGlassReviewer")
   breakGlassApproved    BreakGlassLog[]    @relation("BreakGlassApprover")
+  breakGlassAttachments BreakGlassAttachment[] @relation("BreakGlassAttachmentUploader")
   auditLogs             AuditLog[]
 
   @@map("profiles")
@@ -363,6 +366,8 @@ model Appointment {
   meetingEventId    String?           @map("meeting_event_id") @db.Text
   meetingCreatedAt  DateTime?         @map("meeting_created_at") @db.Timestamptz(6)
   isAnonymous       Boolean           @default(false) @map("is_anonymous")
+  // 00096: student chose to reveal their real identity for this booking.
+  shareIdentity     Boolean           @default(false) @map("share_identity")
   // Legacy back-reference (00008): the PSS-10 that gated this booking.
   // Dictionary models the link from the other side
   // (`pss10_assessments.appointment_id` UNIQUE) — both kept and synced.
@@ -500,6 +505,7 @@ model DeviceToken {
   lastActiveAt DateTime       @default(now()) @map("last_active_at") @db.Timestamptz(6)
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  @@unique([pushToken], map: "device_tokens_push_token_unique")
   @@index([profileId])
   @@index([lastActiveAt])
   @@map("device_tokens")
@@ -518,6 +524,8 @@ model ChatThread {
   appointment   Appointment?     @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   // Dictionary: mirrors appointment setting.
   isAnonymous   Boolean          @default(false) @map("is_anonymous")
+  // 00096: student chose to reveal their real identity in this thread.
+  shareIdentity Boolean          @default(false) @map("share_identity")
   // Legacy (00011).
   status        ChatThreadStatus @default(open)
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -712,12 +720,35 @@ model BreakGlassLog {
   reviewedBy        String?      @map("reviewed_by") @db.Uuid
   reviewer          Profile?     @relation("BreakGlassReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
   reviewedAt        DateTime?    @map("reviewed_at") @db.Timestamptz(6)
+  // Set by /api/staff/security/reveal — marks the end of the break-glass flow
+  // so the counselor's sidebar counter can drop (00090).
+  revealedAt        DateTime?    @map("revealed_at") @db.Timestamptz(6)
   accessedAt        DateTime     @default(now()) @map("accessed_at") @db.Timestamptz(6)
+  attachments       BreakGlassAttachment[]
 
   @@index([accessorProfileId])
   @@index([studentId])
   @@index([appointmentId])
   @@map("break_glass_logs")
+}
+
+/// 00091 — proof-of-need images for a break-glass event. Append-only: no
+/// UPDATE/DELETE policies, and a trigger rejects both. Only the uploader and
+/// the guidance head may read rows/bytes.
+model BreakGlassAttachment {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  breakGlassId      String        @map("break_glass_id") @db.Uuid
+  breakGlass        BreakGlassLog @relation(fields: [breakGlassId], references: [id], onDelete: Restrict)
+  uploaderProfileId String        @map("uploader_profile_id") @db.Uuid
+  uploader          Profile       @relation("BreakGlassAttachmentUploader", fields: [uploaderProfileId], references: [id], onDelete: Restrict)
+  storagePath       String        @unique @map("storage_path") @db.Text
+  mimeType          String        @map("mime_type")
+  sizeBytes         Int           @map("size_bytes")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([breakGlassId])
+  @@index([uploaderProfileId])
+  @@map("break_glass_attachments")
 }
 
 /// Dictionary §6 `audit_logs` — append-only trail (no UPDATE/DELETE for

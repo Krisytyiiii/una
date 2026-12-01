@@ -11,6 +11,8 @@ export type ChatThread = {
   counselor_id: string | null;
   appointment_id: string | null;
   status: string;
+  /** Student opted to show their real identity in this thread (00096). */
+  share_identity: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -39,6 +41,13 @@ export type ChatContact = {
   detail: string | null;
 };
 
+/** A student the head can open a private conversation with (00092). */
+export type ChatStudent = {
+  studentId: string;
+  profileId: string;
+  alias: string;
+};
+
 export type ChatBoardData = {
   role: string | null;
   me: string | null;
@@ -53,6 +62,8 @@ export type ChatBoardData = {
   staffNames: Map<string, string>;
   /** Office contacts — faculty directory for counselors, office directory for faculty. */
   contacts: ChatContact[];
+  /** Head only: students to start a private conversation with (00092). */
+  students: ChatStudent[];
 };
 
 export const CHAT_BOARD_KEY = ["chat", "board"] as const;
@@ -108,6 +119,7 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
       dms,
       staffNames: new Map(contacts.map((c) => [c.profileId, c.name])),
       contacts,
+      students: [],
     };
   }
   if (!r || !["counselor", "guidance_head"].includes(r)) {
@@ -124,52 +136,50 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
       dms: [],
       staffNames: EMPTY_NAMES,
       contacts: [],
+      students: [],
     };
   }
 
-  // Student–counselor threads are participant-only (migration 00037): the
-  // head never sees thread content — its inbox is direct staff messages.
-  // Skip the thread queries entirely so no thread rows are even requested.
+  // Counselors load their own threads. The head is a participant on every
+  // student thread (00092), so it loads all of them for oversight/replies.
   const isHead = r === "guidance_head";
   let threads: ChatThread[] = [];
   let aliases = EMPTY_ALIASES;
   let previews = EMPTY_PREVIEWS;
-  if (!isHead) {
-    let q = supabase
-      .from("chat_threads")
-      .select("id, student_id, counselor_id, appointment_id, status, created_at, updated_at")
-      .order("updated_at", { ascending: false })
-      .limit(100);
-    if (r === "counselor" && cid) q = q.eq("counselor_id", cid);
-    const { data, error } = await q;
-    if (error) throw error;
-    threads = ((data ?? []) as ChatThread[]);
+  let q = supabase
+    .from("chat_threads")
+    .select("id, student_id, counselor_id, appointment_id, status, share_identity, created_at, updated_at")
+    .order("updated_at", { ascending: false })
+    .limit(100);
+  if (r === "counselor" && cid) q = q.eq("counselor_id", cid);
+  const { data, error } = await q;
+  if (error) throw error;
+  threads = ((data ?? []) as ChatThread[]);
 
-    const studentIds = [...new Set(threads.map((t) => t.student_id))];
-    if (studentIds.length) {
-      const { data: students } = await supabase.rpc("get_student_aliases", { ids: studentIds.slice(0, 200) });
-      aliases = new Map(
-        ((students ?? []) as { id: string; profile_id: string; anonymous_alias: string | null }[]).map((s) => [
-          s.id,
-          { alias: s.anonymous_alias ?? "Student", profileId: s.profile_id },
-        ])
-      );
-    }
+  const studentIds = [...new Set(threads.map((t) => t.student_id))];
+  if (studentIds.length) {
+    const { data: students } = await supabase.rpc("get_student_aliases", { ids: studentIds.slice(0, 200) });
+    aliases = new Map(
+      ((students ?? []) as { id: string; profile_id: string; anonymous_alias: string | null }[]).map((s) => [
+        s.id,
+        { alias: s.anonymous_alias ?? "Student", profileId: s.profile_id },
+      ])
+    );
+  }
 
-    const threadIds = threads.map((t) => t.id).slice(0, 100);
-    if (threadIds.length) {
-      const { data: recent } = await supabase
-        .from("chat_messages")
-        .select("id, thread_id, sender_profile_id, body, created_at")
-        .in("thread_id", threadIds)
-        .order("created_at", { ascending: false })
-        .limit(400);
-      const latest = new Map<string, ChatMsg>();
-      for (const m of ((recent ?? []) as ChatMsg[])) {
-        if (!latest.has(m.thread_id)) latest.set(m.thread_id, m);
-      }
-      previews = latest;
+  const threadIds = threads.map((t) => t.id).slice(0, 100);
+  if (threadIds.length) {
+    const { data: recent } = await supabase
+      .from("chat_messages")
+      .select("id, thread_id, sender_profile_id, body, created_at")
+      .in("thread_id", threadIds)
+      .order("created_at", { ascending: false })
+      .limit(400);
+    const latest = new Map<string, ChatMsg>();
+    for (const m of ((recent ?? []) as ChatMsg[])) {
+      if (!latest.has(m.thread_id)) latest.set(m.thread_id, m);
     }
+    previews = latest;
   }
 
   let counselorNames = EMPTY_NAMES;
@@ -197,6 +207,27 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
     );
   }
 
+  // Head outreach: the head may open a thread with any student (00092), not
+  // only the ones who already wrote in. Aliases only — no names or contact
+  // details leave this query.
+  let studentDirectory: ChatStudent[] = [];
+  if (isHead) {
+    const { data: studentRows } = await supabase
+      .from("students")
+      .select("id, profile_id, anonymous_alias")
+      .order("anonymous_alias", { ascending: true })
+      .limit(500);
+    studentDirectory = ((studentRows ?? []) as {
+      id: string;
+      profile_id: string;
+      anonymous_alias: string | null;
+    }[]).map((s) => ({
+      studentId: s.id,
+      profileId: s.profile_id,
+      alias: s.anonymous_alias ?? "Student",
+    }));
+  }
+
   return {
     role: r,
     me: user.id,
@@ -212,6 +243,7 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
     // Counselors message faculty (follow-ups on referrals) — directory comes
     // from the server route; heads compose from the counselor directory above.
     contacts: r === "counselor" ? await fetchContacts() : [],
+    students: studentDirectory,
   };
 }
 

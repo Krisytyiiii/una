@@ -108,8 +108,8 @@ export function ThreadList({
           <button
             type="button"
             onClick={onNewMessage}
-            title={isFaculty ? "Message the office" : isCounselor ? "Message faculty" : "Message a counselor"}
-            aria-label={isFaculty ? "Message the office" : isCounselor ? "Message faculty" : "Message a counselor"}
+            title={isFaculty ? "Message the office" : isCounselor ? "Message faculty" : "Start a new message"}
+            aria-label={isFaculty ? "Message the office" : isCounselor ? "Message faculty" : "Start a new message"}
             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-soft transition hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
           >
             <Plus className="h-4 w-4" aria-hidden />
@@ -143,9 +143,9 @@ export function ThreadList({
         </div>
       </div>
 
-      {/* Thread open/closed segmented control — counselors only; the head and
-          faculty inboxes are DMs. */}
-      {!isOffice && !isFaculty && (
+      {/* Thread open/closed segmented control — counselors and the head (who
+          now sees every student thread, 00092); faculty inbox is DMs only. */}
+      {!isFaculty && (
         <div className="px-4 pt-3">
           <div
             role="tablist"

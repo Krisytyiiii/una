@@ -25,6 +25,7 @@ import IdCard from 'lucide-react-native/icons/id-card';
 import Lock from 'lucide-react-native/icons/lock';
 import LogIn from 'lucide-react-native/icons/log-in';
 import Mail from 'lucide-react-native/icons/mail';
+import Phone from 'lucide-react-native/icons/phone';
 import RotateCw from 'lucide-react-native/icons/rotate-cw';
 import Search from 'lucide-react-native/icons/search';
 import TriangleAlert from 'lucide-react-native/icons/triangle-alert';
@@ -57,6 +58,7 @@ import { PrimaryCta } from '@/components/PrimaryCta';
 import { Mascot } from '@/components/mascot/Lumi';
 import { useMascot } from '@/components/mascot/useMascot';
 import { DORSU_PROGRAM_GROUPS, YEAR_LEVELS, type ProgramGroup } from '@/data/academics';
+import { ageFromBirthdate, formatBirthdateInput, formatContactInput } from '@/lib/student-format';
 
 function friendlySignupError(message: string): string {
   if (/failed to fetch|network request failed|networkerror/i.test(message)) {
@@ -66,17 +68,6 @@ function friendlySignupError(message: string): string {
     return 'An account with this email already exists. Try logging in instead.';
   }
   return message;
-}
-
-/**
- * Birthdate entry without a native date picker: digits only, auto-formatted as
- * YYYY-MM-DD (00079). Optional — blank means "not provided".
- */
-function formatBirthdateInput(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 8);
-  if (digits.length <= 4) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
-  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
 }
 
 /**
@@ -135,10 +126,10 @@ export default function Register() {
   // bundled DOrSU catalog, then swap in the live list when it loads.
   const [programGroups, setProgramGroups] = useState<readonly ProgramGroup[]>(DORSU_PROGRAM_GROUPS);
   const [yearLevels, setYearLevels] = useState<readonly string[]>(YEAR_LEVELS);
-  // Optional demographics (00079) — power the referral form's autofill.
+  // Required demographics (00079) — power the referral form's autofill.
   const [gender, setGender] = useState<'' | 'male' | 'female' | 'prefer_not_to_say'>('');
   const [birthdate, setBirthdate] = useState('');
-  const [optionalOpen, setOptionalOpen] = useState(false);
+  const [contactNo, setContactNo] = useState('');
   const [pw, setPw] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -298,7 +289,7 @@ export default function Register() {
       // Prefill anything already saved (second visit or a partially filled row).
       const { data } = await supabase
         .from('students')
-        .select('student_no, program, year_level')
+        .select('student_no, program, year_level, contact_no, gender, birthdate')
         .eq('profile_id', user.id)
         .maybeSingle();
       if (cancelled || !data) return;
@@ -306,10 +297,18 @@ export default function Register() {
         student_no: string | null;
         program: string | null;
         year_level: string | null;
+        contact_no: string | null;
+        gender: string | null;
+        birthdate: string | null;
       };
       if (row.student_no) setStudentNo(row.student_no);
       if (row.program) setProgram(row.program);
       if (row.year_level) setYearLevel(row.year_level);
+      if (row.contact_no) setContactNo(row.contact_no);
+      if (row.gender === 'male' || row.gender === 'female' || row.gender === 'prefer_not_to_say') {
+        setGender(row.gender);
+      }
+      if (row.birthdate) setBirthdate(row.birthdate.slice(0, 10));
     })();
     return () => {
       cancelled = true;
@@ -377,15 +376,19 @@ export default function Register() {
       setFieldError(year.error.issues[0]?.message ?? 'Choose your year level.');
       return;
     }
-    // Optional demographics — validate only when the student filled them in.
-    let birth: string | undefined;
-    if (birthdate.trim() !== '') {
-      const b = registerStudentSchema.shape.birthdate.safeParse(birthdate.trim());
-      if (!b.success) {
-        setFieldError(b.error.issues[0]?.message ?? 'Check your birthdate.');
-        return;
-      }
-      birth = b.data;
+    if (gender === '') {
+      setFieldError('Choose your gender.');
+      return;
+    }
+    const b = registerStudentSchema.shape.birthdate.safeParse(birthdate.trim());
+    if (!b.success) {
+      setFieldError(b.error.issues[0]?.message ?? 'Enter your birthdate.');
+      return;
+    }
+    const contact = registerStudentSchema.shape.contactNo.safeParse(contactNo.trim());
+    if (!contact.success) {
+      setFieldError(contact.error.issues[0]?.message ?? 'Enter your contact number.');
+      return;
     }
     setFinishBusy(true);
     try {
@@ -393,8 +396,9 @@ export default function Register() {
         studentNo: no.data,
         program: prog.data,
         yearLevel: year.data,
-        ...(gender ? { gender } : {}),
-        ...(birth ? { birthdate: birth } : {}),
+        gender,
+        birthdate: b.data,
+        contactNo: contact.data,
       });
       if (!saved.ok) {
         setServerError(friendlyDbError(saved.error));
@@ -424,6 +428,7 @@ export default function Register() {
       yearLevel: yearLevel.trim(),
       gender: gender === '' ? undefined : gender,
       birthdate: birthdate.trim() === '' ? undefined : birthdate.trim(),
+      contactNo: contactNo.trim(),
     });
     if (!parsed.success) {
       setFieldError(parsed.error.issues[0]?.message ?? 'Please check the form.');
@@ -448,8 +453,9 @@ export default function Register() {
             student_no: v.studentNo,
             program: v.program,
             year_level: v.yearLevel,
-            ...(v.gender ? { gender: v.gender } : {}),
-            ...(v.birthdate ? { birthdate: v.birthdate } : {}),
+            gender: v.gender,
+            birthdate: v.birthdate,
+            contact_no: v.contactNo,
           },
         },
       });
@@ -478,8 +484,9 @@ export default function Register() {
         studentNo: v.studentNo,
         program: v.program,
         yearLevel: v.yearLevel,
-        ...(v.gender ? { gender: v.gender } : {}),
-        ...(v.birthdate ? { birthdate: v.birthdate } : {}),
+        gender: v.gender,
+        birthdate: v.birthdate,
+        contactNo: v.contactNo,
       });
       if (!ensured.ok) {
         if (ensured.notStudent) {
@@ -568,12 +575,19 @@ export default function Register() {
       setFieldError(year.error.issues[0]?.message ?? 'Choose your year level.');
       return false;
     }
-    if (birthdate.trim() !== '') {
-      const b = registerStudentSchema.shape.birthdate.safeParse(birthdate.trim());
-      if (!b.success) {
-        setFieldError(b.error.issues[0]?.message ?? 'Check your birthdate.');
-        return false;
-      }
+    if (gender === '') {
+      setFieldError('Choose your gender.');
+      return false;
+    }
+    const b = registerStudentSchema.shape.birthdate.safeParse(birthdate.trim());
+    if (!b.success) {
+      setFieldError(b.error.issues[0]?.message ?? 'Enter your birthdate.');
+      return false;
+    }
+    const contact = registerStudentSchema.shape.contactNo.safeParse(contactNo.trim());
+    if (!contact.success) {
+      setFieldError(contact.error.issues[0]?.message ?? 'Enter your contact number.');
+      return false;
     }
     return true;
   };
@@ -668,6 +682,7 @@ export default function Register() {
           ? { gender: str('gender') as 'male' | 'female' | 'prefer_not_to_say' }
           : {}),
         ...(str('birthdate') ? { birthdate: str('birthdate') } : {}),
+        ...(str('contact_no') ? { contactNo: str('contact_no') } : {}),
       });
       if (!ensured.ok) {
         if (ensured.notStudent) {
@@ -1208,62 +1223,55 @@ export default function Register() {
                       </View>
                     </View>
 
-                    {/* Optional demographics (00079) — lets the Guidance Office's
-                        referral form autofill gender and age instead of asking again.
-                        Leaving both blank is fine. */}
-                    <Pressable
-                      onPress={() => setOptionalOpen((open) => !open)}
-                      hitSlop={hitSlop}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: optionalOpen }}
-                      style={styles.optionalToggle}
-                    >
-                      <View style={styles.optionalIcon}>
-                        <User size={14} color={colors.blue} />
-                      </View>
-                      <View style={styles.optionalCopy}>
-                        <Text style={styles.optionalTitle}>Personal details</Text>
-                        <Text style={styles.optionalSub}>
-                          Optional — helps Guidance autofill referrals.
-                        </Text>
-                      </View>
-                      <View style={{ transform: [{ rotate: optionalOpen ? '180deg' : '0deg' }] }}>
-                        <ChevronDown size={sizes.tabIcon} color={colors.muted} />
-                      </View>
-                    </Pressable>
+                    <Field
+                      label="Contact number"
+                      placeholder="09171234567"
+                      value={contactNo}
+                      onChangeText={(text) => setContactNo(formatContactInput(text))}
+                      keyboardType="phone-pad"
+                      maxLength={13}
+                      autoComplete="tel"
+                      textContentType="telephoneNumber"
+                      icon={<Phone size={sizes.tabIcon} color={colors.muted} />}
+                    />
+                    <Text style={styles.fieldHint}>
+                      A mobile number the Guidance Office can reach you on.
+                    </Text>
 
-                    {optionalOpen ? (
-                      <View style={styles.optionalBody}>
-                        <View>
-                          <Text style={styles.label}>Gender (optional)</Text>
-                          <View style={styles.chipGrid}>
-                            {GENDER_OPTIONS.map((g) => (
-                              <Chip
-                                key={g.value}
-                                label={g.label}
-                                selected={gender === g.value}
-                                onPress={() => setGender(gender === g.value ? '' : g.value)}
-                                style={styles.chip}
-                              />
-                            ))}
-                          </View>
-                          <Text style={styles.optionalHint}>
-                            Shared only with the Guidance Office for referrals and counseling records.
-                          </Text>
-                        </View>
-                        <Field
-                          label="Birthdate (optional)"
-                          placeholder="YYYY-MM-DD"
-                          value={birthdate}
-                          onChangeText={(text) => setBirthdate(formatBirthdateInput(text))}
-                          keyboardType="numbers-and-punctuation"
-                          maxLength={10}
-                        />
-                        <Text style={styles.fieldHint}>
-                          Any valid date from 2000 up to today.
-                        </Text>
+                    {/* Required demographics (00079) — the referral form asks for
+                        gender and age, so we collect them once here. Age is
+                        derived from the birthdate; nothing extra is stored. */}
+                    <View>
+                      <Text style={styles.label}>Gender</Text>
+                      <View style={styles.chipGrid}>
+                        {GENDER_OPTIONS.map((g) => (
+                          <Chip
+                            key={g.value}
+                            label={g.label}
+                            selected={gender === g.value}
+                            onPress={() => setGender(gender === g.value ? '' : g.value)}
+                            style={styles.chip}
+                          />
+                        ))}
                       </View>
-                    ) : null}
+                      <Text style={styles.optionalHint}>
+                        Shared only with the Guidance Office for referrals and counseling records.
+                      </Text>
+                    </View>
+                    <Field
+                      label="Birthdate"
+                      placeholder="YYYY-MM-DD"
+                      value={birthdate}
+                      onChangeText={(text) => setBirthdate(formatBirthdateInput(text))}
+                      keyboardType="numbers-and-punctuation"
+                      maxLength={10}
+                    />
+                    <Text style={styles.fieldHint}>
+                      {ageFromBirthdate(birthdate) !== null
+                        ? `Age: ${ageFromBirthdate(birthdate)} · `
+                        : ''}
+                      Any valid date from 2000 up to today.
+                    </Text>
                   </>
                 ) : null}
 
@@ -1428,29 +1436,6 @@ const styles = StyleSheet.create({
   selectPlaceholder: { color: colors.muted },
   chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: { flexGrow: 1, flexBasis: '45%' },
-
-  optionalToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.chip,
-    borderRadius: radius,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  optionalIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  optionalCopy: { flex: 1, gap: 1 },
-  optionalTitle: { fontFamily: fontFamily.bold, fontSize: fontSize.sm, color: colors.ink },
-  optionalSub: { fontFamily: fontFamily.regular, fontSize: fontSize.xs, color: colors.muted },
-  optionalBody: { gap: spacing.sm, paddingTop: spacing.xs },
 
   googleNotice: {
     flexDirection: 'row',

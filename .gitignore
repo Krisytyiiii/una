@@ -24,6 +24,10 @@ apps/mobile/*.jks
 apps/mobile/*.p8
 apps/mobile/*.p12
 
+# Sensitive local files — never commit real student records or Firebase keys
+apps/mobile/google-services.json
+public/SF10-*.pdf
+
 # Supabase CLI
 supabase/.branches/
 supabase/.temp/
@@ -39,3 +43,7 @@ supabase/config.toml.bak
 e2e/test-results/
 e2e/playwright-report/
 e2e/.state/
+
+# Python cache
+__pycache__/
+*.pyc

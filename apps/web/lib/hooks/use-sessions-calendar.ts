@@ -17,6 +17,8 @@ export type CalendarSession = {
   status: string;
   concern: string;
   meeting_url: string | null;
+  /** Student opted to show their real identity for this session (00096). */
+  share_identity: boolean;
 };
 
 export type SessionsCalendarData = {

@@ -113,7 +113,8 @@ export default function CheckIn() {
     date?: string;
     time?: string;
     start?: string;
-    alias?: string;
+    /** '1' when the student turned on "Reveal my identity" at booking (00096). */
+    share?: string;
     appointmentId?: string;
   }>();
   // With booking params this screen books a session after the PSS-10. With an
@@ -275,7 +276,7 @@ export default function CheckIn() {
       goTo(missing);
       return;
     }
-    const { concern, mode, date, time, alias, start } = params;
+    const { concern, mode, date, time, share, start } = params;
     // `start` is the exact UTC instant picked from real availability; fall
     // back to parsing the label for older links/params.
     const scheduledAt =
@@ -325,6 +326,11 @@ export default function CheckIn() {
           studentNo: metaString('student_no'),
           program: metaString('program'),
           yearLevel: metaString('year_level'),
+          ...(metaString('contact_no') ? { contactNo: metaString('contact_no') } : {}),
+          ...(metaString('gender')
+            ? { gender: metaString('gender') as 'male' | 'female' | 'prefer_not_to_say' }
+            : {}),
+          ...(metaString('birthdate') ? { birthdate: metaString('birthdate') } : {}),
         });
         if (!ensured.ok) {
           setError(friendlyDbError(ensured.error));
@@ -361,7 +367,8 @@ export default function CheckIn() {
           scheduledAt,
           mode: mode === 'online' ? 'online' : 'in_person',
           concern: `${concern} support session requested`,
-          isAnonymous: alias === '1',
+          isAnonymous: share !== '1',
+          shareIdentity: share === '1',
           pss10Id: pss.id,
         });
       }

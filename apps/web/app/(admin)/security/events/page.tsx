@@ -18,6 +18,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { Input } from "@/components/ui/primitives";
 import { EventRow, type GlassLog } from "@/components/security/EventRow";
+import type { BreakGlassAttachment } from "@/lib/hooks/use-break-glass-attachments";
 import { notifyStaff } from "@/lib/notify";
 import {
   Breadcrumb,
@@ -34,6 +35,7 @@ export default function AccessEventsPage() {
   const [logs, setLogs] = useState<GlassLog[]>([]);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [aliases, setAliases] = useState<Map<string, string>>(new Map());
+  const [attachments, setAttachments] = useState<Map<string, BreakGlassAttachment[]>>(new Map());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | "unreviewed" | "reviewed">("all");
@@ -68,6 +70,22 @@ export default function AccessEventsPage() {
         )
       );
     }
+    // 00091 proof images for these events (RLS: head sees all).
+    const logIds = list.map((l) => l.id);
+    const { data: attachmentRows } = logIds.length
+      ? await supabase
+          .from("break_glass_attachments")
+          .select("id, break_glass_id, uploader_profile_id, storage_path, mime_type, size_bytes, created_at")
+          .in("break_glass_id", logIds.slice(0, 200))
+          .order("created_at", { ascending: true })
+      : { data: [] as BreakGlassAttachment[] };
+    const grouped = new Map<string, BreakGlassAttachment[]>();
+    for (const a of (attachmentRows ?? []) as BreakGlassAttachment[]) {
+      const bucket = grouped.get(a.break_glass_id);
+      if (bucket) bucket.push(a);
+      else grouped.set(a.break_glass_id, [a]);
+    }
+    setAttachments(grouped);
   };
 
   useEffect(() => {
@@ -150,7 +168,7 @@ export default function AccessEventsPage() {
         type: "system",
         title: "Emergency access reviewed",
         body: "The head reviewed your logged emergency access. No further action needed.",
-        link: "/security",
+        link: `/security?event=${log.id}`,
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't record the review.");
@@ -430,6 +448,7 @@ export default function AccessEventsPage() {
                       reviewerName={names.get(l.reviewed_by ?? "")}
                       busy={busyId === l.id}
                       variant="full"
+                      attachments={attachments.get(l.id)}
                       onMarkReviewed={(log) => void markReviewed(log)}
                     />
                   ))}

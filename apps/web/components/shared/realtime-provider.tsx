@@ -16,8 +16,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { patchBoard } from "@/lib/patch-board";
 import { logEvent } from "@/lib/log-event";
+import { notificationDescription, notificationHref } from "@/lib/notification-detail";
+import { resolveNotificationLinks } from "@/lib/notification-links";
+import { useNotificationSound } from "@/components/shared/notification-sound";
+import { markNotificationRead, notificationCounts } from "@dorsu/shared-services";
 import {
   NOTIFICATIONS_BOARD_KEY,
+  NOTIFICATION_COUNTS_KEY,
   type NotificationsBoardData,
   type NotificationsRow,
 } from "@/lib/hooks/use-notifications-board";
@@ -41,24 +46,55 @@ import { SECURITY_BOARD_KEY } from "@/lib/hooks/use-security-board";
 
 export type RealtimeConnection = "connecting" | "connected" | "reconnecting" | "disconnected";
 
-export type BellItem = { id: string; title: string; link: string | null; created_at: string };
+export type BellItem = {
+  id: string;
+  title: string;
+  link: string | null;
+  created_at: string;
+  /** Grouping inputs (QA 1.6) — same type + reference collapse into one row. */
+  type: string;
+  dedupeKey: string | null;
+  actionRequired: boolean;
+  /** Informative sentence built from title/body + structured payload (00082). */
+  detail?: string | null;
+  /** Escalated referral (QA 1.3) — renders a red dot, not just colour. */
+  urgent?: boolean;
+  /** Read rows stay in the dropdown (greyed, no dot); only the badge clears. */
+  read: boolean;
+};
 
 type RealtimeContextValue = {
   unreadCount: number;
+  /** Exact number of inbox rows (head count), not the loaded page length. */
+  totalCount: number;
   /** Per-link unread counts (link prefix without query string). */
   linkCounts: Map<string, number>;
+  /** Latest notifications regardless of read state — the bell's "All" tab. */
+  latestNotices: BellItem[];
+  /** Latest unread notifications — the bell's "Unread" tab. */
   latestUnread: BellItem[];
   connection: RealtimeConnection;
   /** ISO timestamp of the last processed event (drives PR3 resync). */
   lastSeenAt: string | null;
+  /** Re-read the unread snapshot after a bulk action (e.g. mark all read). */
+  refreshUnread: () => Promise<void>;
+  /**
+   * Mark one notice read, optimistically (QA 1.7). Resolves `false` when the
+   * write failed and local state was rolled back.
+   */
+  markRead: (id: string, link?: string | null) => Promise<boolean>;
 };
 
 const RealtimeContext = createContext<RealtimeContextValue>({
   unreadCount: 0,
+  totalCount: 0,
   linkCounts: new Map(),
+  latestNotices: [],
   latestUnread: [],
   connection: "connecting",
   lastSeenAt: null,
+  refreshUnread: async () => {},
+  markRead: async () => true,
 });
 
 export function useRealtime(): RealtimeContextValue {
@@ -67,6 +103,33 @@ export function useRealtime(): RealtimeContextValue {
 
 /** Notification types with their own realtime surface — no toast needed. */
 const SILENT_TYPES = new Set(["chat"]);
+
+/**
+ * Which alert an incoming row earns (QA 1.8 / emergency sound). Importance is
+ * a payload/title/link fact only — never clinical content:
+ *   emergency — a new break-glass access request (dedicated emer.mp3 alert)
+ *   important — escalated referral, session starting now
+ *   routine   — everything else, except chat while already on /chat
+ */
+function soundKindFor(
+  row: IncomingNotification
+): "important" | "routine" | "emergency" | null {
+  const title = (row.title ?? "").toLowerCase();
+  if (row.type === "chat") {
+    const onChatPage =
+      typeof window !== "undefined" && window.location.pathname.startsWith("/chat");
+    return onChatPage ? null : "routine";
+  }
+  // Any break-glass request is the head's review queue — give it the distinct
+  // alert. Review/reveal follow-ups are informational, so they keep the
+  // normal tone instead of re-alarming.
+  if (/emergency|break[- ]?glass/.test(title)) {
+    return /reviewed|resolved|revealed/.test(title) ? "important" : "emergency";
+  }
+  if (row.payload?.urgent === true) return "important";
+  if (/session (is )?(starting|starts) (now|soon)/.test(title)) return "important";
+  return "routine";
+}
 
 /** Burst window: same-type+link events inside it merge into one toast. */
 const COALESCE_WINDOW_MS = 3000;
@@ -87,6 +150,8 @@ const BOARD_BY_LINK: { prefix: string; key: readonly unknown[] }[] = [
   // and the counselor's dashboard KPIs — same event, same background refresh.
   { prefix: "/appointments", key: SESSIONS_CALENDAR_KEY },
   { prefix: "/appointments", key: COUNSELOR_DASHBOARD_KEY },
+  // Session deep links (?appointment=<id>) land on the calendar.
+  { prefix: "/sessions", key: SESSIONS_CALENDAR_KEY },
   { prefix: "/referrals", key: REFERRALS_BOARD_KEY },
   { prefix: "/announcements", key: ANNOUNCEMENTS_BOARD_KEY },
   { prefix: "/chat", key: CHAT_BOARD_KEY },
@@ -94,8 +159,7 @@ const BOARD_BY_LINK: { prefix: string; key: readonly unknown[] }[] = [
   { prefix: "/security", key: SECURITY_BOARD_KEY },
 ];
 
-const linkKey = (link: string | null) => (link ? link.split("?")[0] : null);
-
+const linkKey = (link: string | null) => (link ? link.split(/[?#]/)[0] : null);
 type IncomingNotification = NotificationsRow & {
   type?: string | null;
   profile_id?: string;
@@ -104,6 +168,22 @@ type IncomingNotification = NotificationsRow & {
   /** Encodes entity + event (referral:<id>:… / appt:<id>:…), when present. */
   dedupe_key?: string | null;
 };
+
+/** Row → bell preview item. Read rows stay in the list, just lose the dot. */
+const toBellItem = (r: IncomingNotification): BellItem => ({
+  id: r.id,
+  title: r.title,
+  link: notificationHref(r),
+  created_at: r.created_at,
+  type: r.type ?? "system",
+  dedupeKey: r.dedupe_key ?? null,
+  actionRequired: r.is_action_required === true,
+  // Same sentence the /notifications inbox renders, so the bell never shows a
+  // bare "No details recorded" while the inbox has a full description.
+  detail: notificationDescription(r),
+  urgent: r.payload?.urgent === true,
+  read: r.is_read === true,
+});
 
 const refIdFrom = (key: string | null, prefix: string): string | null => {
   if (!key || !key.startsWith(`${prefix}:`)) return null;
@@ -125,8 +205,11 @@ const refIdFrom = (key: string | null, prefix: string): string | null => {
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const router = useRouter();
+  const { play: playNotificationSound } = useNotificationSound();
   const [unreadCount, setUnreadCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
   const [linkCounts, setLinkCounts] = useState<Map<string, number>>(new Map());
+  const [latestNotices, setLatestNotices] = useState<BellItem[]>([]);
   const [latestUnread, setLatestUnread] = useState<BellItem[]>([]);
   const [connection, setConnection] = useState<RealtimeConnection>("connecting");
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
@@ -138,8 +221,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const hadDropRef = useRef(false);
   const coalesceRef = useRef(new Map<string, { count: number; timer: ReturnType<typeof setTimeout> }>());
   const sidebarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const routerRef = useRef(router);
   routerRef.current = router;
+  // The subscription mounts once; keep the latest play() (it closes over the
+  // mute preference) without re-subscribing every time sound is toggled.
+  const playRef = useRef(playNotificationSound);
+  playRef.current = playNotificationSound;
 
   /**
    * Sidebar counters are derived from appointments/referrals/notifications.
@@ -168,40 +256,151 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
   const fetchUnread = useCallback(async (uid: string) => {
     const supabase = createClient();
-    // P8: no count scan — the badge derives from rows.length (capped at 200).
-    // An exact count here cost a sequential scan on every boot + resync.
-    const { data, error } = await supabase
-      .from("notifications")
-      .select("id, type, title, body, link, dedupe_key, created_at")
-      .eq("profile_id", uid)
-      .eq("is_read", false)
-      .order("created_at", { ascending: false })
-      .limit(200);
-    if (error) throw error;
-    const rows = ((data ?? []) as IncomingNotification[]);
-    return { rows, count: rows.length };
+    const preview =
+      "id, type, title, body, link, dedupe_key, created_at, payload, is_read, is_action_required, ref_type, ref_id";
+    // Badge + tab counts are exact head counts (QA 1.5): the 200-row scan below
+    // only tracks ids for read receipts, it never decides a number on screen.
+    // Two previews (all / unread) so the bell's tabs each stay truthful.
+    const [unread, counts, recent, recentUnread] = await Promise.all([
+      supabase
+        .from("notifications")
+        .select(preview)
+        .eq("profile_id", uid)
+        .eq("is_read", false)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      notificationCounts(supabase),
+      supabase
+        .from("notifications")
+        .select(preview)
+        .eq("profile_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(5),
+      supabase
+        .from("notifications")
+        .select(preview)
+        .eq("profile_id", uid)
+        .eq("is_read", false)
+        .order("created_at", { ascending: false })
+        .limit(5),
+    ]);
+    if (unread.error) throw unread.error;
+    if (recent.error) throw recent.error;
+    if (recentUnread.error) throw recentUnread.error;
+    const unreadRows = (unread.data ?? []) as IncomingNotification[];
+    const recentRows = (recent.data ?? []) as IncomingNotification[];
+    const recentUnreadRows = (recentUnread.data ?? []) as IncomingNotification[];
+    // Legacy chat notices only stored a bare `/chat`; resolve the union once so
+    // the three lists share a single pair of lookups.
+    const resolved = await resolveNotificationLinks(
+      supabase,
+      [...unreadRows, ...recentRows, ...recentUnreadRows],
+      uid
+    );
+    const linkById = new Map(resolved.map((row) => [row.id, row.link]));
+    const withLink = (rows: IncomingNotification[]) =>
+      rows.map((row) => ({ ...row, link: linkById.get(row.id) ?? row.link }));
+    return {
+      rows: withLink(unreadRows),
+      counts,
+      recent: withLink(recentRows),
+      recentUnread: withLink(recentUnreadRows),
+    };
   }, []);
 
-  const applySnapshot = useCallback((rows: IncomingNotification[], count: number) => {
+  const applySnapshot = useCallback((
+    rows: IncomingNotification[],
+    counts: { total: number; unread: number },
+    recent: IncomingNotification[],
+    recentUnread: IncomingNotification[]
+  ) => {
     unreadIdsRef.current = new Set(rows.map((r) => r.id));
     const m = new Map<string, number>();
     for (const r of rows) {
       const key = linkKey(r.link);
       if (key) m.set(key, (m.get(key) ?? 0) + 1);
     }
-    setUnreadCount(count || rows.length);
+    setUnreadCount(counts.unread);
+    setTotalCount(counts.total);
     setLinkCounts(m);
-    setLatestUnread(
-      rows.slice(0, 5).map((r) => ({ id: r.id, title: r.title, link: r.link ?? null, created_at: r.created_at }))
-    );
+    setLatestNotices(recent.map(toBellItem));
+    setLatestUnread(recentUnread.map(toBellItem));
   }, []);
 
   const loadUnread = useCallback(
     async (uid: string) => {
-      const { rows, count } = await fetchUnread(uid);
-      applySnapshot(rows, count);
+      const { rows, counts, recent, recentUnread } = await fetchUnread(uid);
+      applySnapshot(rows, counts, recent, recentUnread);
     },
     [fetchUnread, applySnapshot]
+  );
+
+  // Bulk actions (the bell's "Mark all read") change rows the provider has
+  // already snapshotted; re-reading keeps the badge and the preview in sync
+  // without waiting for one realtime UPDATE per row.
+  const refreshUnread = useCallback(async () => {
+    const uid = uidRef.current;
+    if (!uid) return;
+    await loadUnread(uid);
+  }, [loadUnread]);
+
+  /** Optimistic local clearing used by both realtime UPDATEs and row opens. */
+  const removeUnread = useCallback((id: string, link: string | null) => {
+    if (!unreadIdsRef.current.has(id)) return;
+    unreadIdsRef.current.delete(id);
+    setUnreadCount((c) => Math.max(0, c - 1));
+    bumpLink(link, -1);
+    // Keep the row in the bell preview — it is read, not hidden.
+    setLatestNotices((prev) => prev.map((x) => (x.id === id ? { ...x, read: true } : x)));
+    setLatestUnread((prev) => prev.filter((x) => x.id !== id));
+    patchBoard<NotificationsBoardData>(qc, [...NOTIFICATIONS_BOARD_KEY], (prev) => ({
+      ...prev,
+      rows: prev.rows.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+    }));
+  }, [bumpLink, qc]);
+
+  /**
+   * Mark one notice read and open it (QA 1.7). The dot, row highlight and
+   * sidebar badge clear immediately; the write goes to the DB so the UPDATE
+   * subscription clears every other tab. A failed write re-reads the
+   * authoritative unread set, which restores the dot instead of leaving a
+   * false "read" behind.
+   */
+  const markRead = useCallback(
+    async (id: string, link?: string | null): Promise<boolean> => {
+      const known = latestNotices.find((n) => n.id === id);
+      const href = link ?? known?.link ?? null;
+      const tracked = unreadIdsRef.current.has(id);
+      if (tracked) {
+        removeUnread(id, href);
+      } else {
+        // Rows older than the 200-row unread snapshot are not tracked for
+        // badge math, but their inbox row still needs to look read at once.
+        setLatestNotices((prev) => prev.map((x) => (x.id === id ? { ...x, read: true } : x)));
+        setLatestUnread((prev) => prev.filter((x) => x.id !== id));
+        patchBoard<NotificationsBoardData>(qc, [...NOTIFICATIONS_BOARD_KEY], (prev) => ({
+          ...prev,
+          rows: prev.rows.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+        }));
+      }
+      try {
+        await markNotificationRead(createClient(), id);
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: [...NOTIFICATION_COUNTS_KEY] }),
+          qc.invalidateQueries({ queryKey: [...SIDEBAR_COUNTS_KEY] }),
+        ]);
+        return true;
+      } catch {
+        await Promise.all([
+          refreshUnread().catch(() => {}),
+          qc.invalidateQueries({ queryKey: [...NOTIFICATIONS_BOARD_KEY] }).catch(() => {}),
+          qc.invalidateQueries({ queryKey: [...NOTIFICATION_COUNTS_KEY] }).catch(() => {}),
+          qc.invalidateQueries({ queryKey: [...SIDEBAR_COUNTS_KEY] }).catch(() => {}),
+        ]);
+        return false;
+      }
+    },
+    [latestNotices, removeUnread, qc, refreshUnread]
   );
 
   // Facebook-style tab title — the signed-in user's unread message count.
@@ -225,8 +424,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       hadDropRef.current = false;
       for (const { timer } of coalesceRef.current.values()) clearTimeout(timer);
       coalesceRef.current.clear();
+      if (readSyncTimerRef.current) {
+        clearTimeout(readSyncTimerRef.current);
+        readSyncTimerRef.current = null;
+      }
       setUnreadCount(0);
+      setTotalCount(0);
       setLinkCounts(new Map());
+      setLatestNotices([]);
       setLatestUnread([]);
       setLastSeenAt(null);
       setConnection("disconnected");
@@ -234,6 +439,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     };
 
     const teardownChannel = () => {
+      if (readSyncTimerRef.current) {
+        clearTimeout(readSyncTimerRef.current);
+        readSyncTimerRef.current = null;
+      }
       if (ch) {
         supabase.removeChannel(ch);
         ch = null;
@@ -272,7 +481,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           if (!apptId) return;
           const { data } = await supabase
             .from("appointments")
-            .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, created_at, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason")
+            .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, share_identity, created_at, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason")
             .eq("id", apptId)
             .single();
           const row = data as BoardAppointment | null;
@@ -322,18 +531,6 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const removeUnread = (id: string, link: string | null) => {
-      if (!unreadIdsRef.current.has(id)) return;
-      unreadIdsRef.current.delete(id);
-      setUnreadCount((c) => Math.max(0, c - 1));
-      bumpLink(link, -1);
-      setLatestUnread((prev) => prev.filter((x) => x.id !== id));
-      patchBoard<NotificationsBoardData>(qc, [...NOTIFICATIONS_BOARD_KEY], (prev) => ({
-        ...prev,
-        rows: prev.rows.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
-      }));
-    };
-
     const onInsert = (row: IncomingNotification) => {
       if (!row?.id || seenEventIdsRef.current.has(row.id)) return;
       seenEventIdsRef.current.add(row.id);
@@ -341,11 +538,17 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       logEvent("REALTIME_EVENT_RECEIVED", { entityId: row.id, link: row.link ?? null, kind: "insert" });
       unreadIdsRef.current.add(row.id);
       setUnreadCount((c) => c + 1);
+      setTotalCount((c) => c + 1);
       bumpLink(row.link ?? null, 1);
+      setLatestNotices((prev) =>
+        prev.some((x) => x.id === row.id)
+          ? prev.map((x) => (x.id === row.id ? { ...toBellItem(row), read: false } : x))
+          : [toBellItem(row), ...prev].slice(0, 5)
+      );
       setLatestUnread((prev) =>
         prev.some((x) => x.id === row.id)
           ? prev
-          : [{ id: row.id, title: row.title, link: row.link ?? null, created_at: row.created_at }, ...prev].slice(0, 5)
+          : [toBellItem(row), ...prev].slice(0, 5)
       );
       patchBoard<NotificationsBoardData>(qc, [...NOTIFICATIONS_BOARD_KEY], (prev) =>
         prev.rows.some((x) => x.id === row.id)
@@ -360,6 +563,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       refreshSidebarCounts();
       if (!row.title?.trim()) return;
       fireToast(row);
+      // One tone per event (QA 1.8). Deduped by seenEventIds above, so a
+      // retried INSERT or a second listener cannot double-play it.
+      const sound = soundKindFor(row);
+      if (sound) playRef.current(sound);
     };
 
     // Toast dispatch with burst coalescing: the first event toasts at once;
@@ -384,8 +591,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         if (cur && cur.timer === timer) coalesceRef.current.delete(key);
       }, COALESCE_WINDOW_MS);
       coalesceRef.current.set(key, { count, timer });
-      const action = row.link
-        ? { label: "Open", onClick: () => routerRef.current.push(row.link as string) }
+      const action = notificationHref(row)
+        ? { label: "Open", onClick: () => routerRef.current.push(notificationHref(row) as string) }
         : undefined;
       const opts = {
         ...(row.body?.trim() ? { description: row.body } : {}),
@@ -423,9 +630,31 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     };
 
     const onUpdate = (row: IncomingNotification) => {
+      if (!row?.id) return;
+      // The preview list keeps read rows; flip the dot without dropping it.
+      setLatestNotices((prev) =>
+        prev.some((x) => x.id === row.id)
+          ? prev.map((x) => (x.id === row.id ? { ...x, read: row.is_read === true } : x))
+          : prev
+      );
+      if (row.is_read && !unreadIdsRef.current.has(row.id)) {
+        // A row older than the unread snapshot window (or read on another
+        // device) cannot be incremented/decremented locally without guessing.
+        // Re-read the exact counts once the burst settles, so marking hundreds
+        // read costs a single head count instead of one per event (QA 1.5).
+        const uid = uidRef.current;
+        if (uid) {
+          if (readSyncTimerRef.current) clearTimeout(readSyncTimerRef.current);
+          readSyncTimerRef.current = setTimeout(() => {
+            readSyncTimerRef.current = null;
+            void loadUnread(uid).catch(() => {});
+          }, 400);
+        }
+        return;
+      }
       // Read receipts (the only UPDATE this table sees) clear the badge
       // everywhere, with no extra query — the unread set is tracked locally.
-      if (!row?.id || !unreadIdsRef.current.has(row.id)) return;
+      if (!unreadIdsRef.current.has(row.id)) return;
       if (!row.is_read) return;
       logEvent("REALTIME_EVENT_RECEIVED", { entityId: row.id, link: row.link ?? null, kind: "update" });
       removeUnread(row.id, row.link ?? null);
@@ -462,6 +691,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           removeUnread(id, cached?.link ?? null);
         }
       }
+      // The preview list is read-state agnostic and may hold rows this client
+      // never saw, so reload it (and the exact unread set) after the diff.
+      await loadUnread(uid).catch(() => {});
       for (const { key: boardKey } of BOARD_BY_LINK) {
         qc.invalidateQueries({ queryKey: [...boardKey] }).catch(() => {});
       }
@@ -504,6 +736,16 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           if (alive) refreshSidebarCounts();
         })
         .on("postgres_changes", { event: "*", schema: "public", table: "referrals" }, () => {
+          if (alive) refreshSidebarCounts();
+        })
+        // A student can reveal or hide their identity mid-conversation (00096).
+        // Only the boolean crosses realtime; reload the thread so the open
+        // conversation picks up the new share_identity and resolves identity.
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chat_threads" }, () => {
+          if (alive) qc.invalidateQueries({ queryKey: [...CHAT_BOARD_KEY] }).catch(() => {});
+        })
+        // An emergency access (or its review) moves the head's urgency badge.
+        .on("postgres_changes", { event: "*", schema: "public", table: "break_glass_logs" }, () => {
           if (alive) refreshSidebarCounts();
         })
         .subscribe((status) => {
@@ -567,8 +809,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<RealtimeContextValue>(
-    () => ({ unreadCount, linkCounts, latestUnread, connection, lastSeenAt }),
-    [unreadCount, linkCounts, latestUnread, connection, lastSeenAt]
+    () => ({ unreadCount, totalCount, linkCounts, latestNotices, latestUnread, connection, lastSeenAt, refreshUnread, markRead }),
+    [unreadCount, totalCount, linkCounts, latestNotices, latestUnread, connection, lastSeenAt, refreshUnread, markRead]
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

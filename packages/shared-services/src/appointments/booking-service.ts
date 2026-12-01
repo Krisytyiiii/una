@@ -1,7 +1,7 @@
 import type { DbClient, Clock } from "../platform";
 import { isUniqueViolation, systemClock } from "../platform";
 import { createAppointmentSchema } from "@dorsu/shared-schemas";
-import { getLatestPss10 } from "./queries";
+import { getLatestPss10, ACTIVE_APPOINTMENT_STATUSES } from "./queries";
 import { validateCounselorSchedule } from "./mutations";
 
 const PSS10_FRESH_DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +44,11 @@ export async function bookAppointment(
     mode: "in_person" | "online";
     concern: string;
     isAnonymous?: boolean;
+    /**
+     * Student opted to reveal their real identity to this session's
+     * counselor/head (00096). Omitted/false keeps the alias-only view.
+     */
+    shareIdentity?: boolean;
     pss10Id?: string;
     /**
      * Idempotency key (UUID v4, one per booking intent). Retries reuse the
@@ -60,6 +65,7 @@ export async function bookAppointment(
     mode: input.mode,
     concern: input.concern,
     isAnonymous: input.isAnonymous ?? false,
+    shareIdentity: input.shareIdentity ?? false,
     pss10Id: input.pss10Id,
     idempotencyKey: input.idempotencyKey,
   });
@@ -88,6 +94,27 @@ export async function bookAppointment(
   if (!gateDate || !isPss10Fresh(gateDate, clock)) {
     throw new Error("PSS-10 expired — please retake the check-in before booking");
   }
+  // One live booking at a time. The mobile app hides the CTA when a booking
+  // already exists, but the server stays authoritative: a stale screen, a
+  // second device, or a manual call must not stack requests. Deliberately
+  // time-agnostic — a confirmed session whose time passed but was never
+  // closed still blocks until a counselor completes it or the student cancels.
+  const { data: activeBooking, error: activeError } = await db
+    .from("appointments")
+    .select("id")
+    .eq("student_id", input.studentId)
+    .in("status", [...ACTIVE_APPOINTMENT_STATUSES])
+    .limit(1)
+    .maybeSingle();
+  if (activeError) {
+    // Fail closed: never let an unreadable queue silently allow a duplicate.
+    throw new Error("Could not check your existing sessions — please try again");
+  }
+  if (activeBooking) {
+    throw new Error(
+      "You already have an active session. Please complete or cancel it before booking another.",
+    );
+  }
   // Slot guard (P12): when a counselor is picked at booking time, the window
   // must sit inside their availability slots with no overlap — same gate the
   // counselor confirm path enforces. Unassigned (pending, null counselor)
@@ -107,6 +134,7 @@ export async function bookAppointment(
       mode: parsed.mode,
       concern: parsed.concern,
       is_anonymous: parsed.isAnonymous,
+      share_identity: parsed.shareIdentity,
       pss10_id: gateId,
       idempotency_key: parsed.idempotencyKey ?? null,
       status: "pending",

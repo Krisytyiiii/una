@@ -25,7 +25,8 @@ This document describes how DCAS protects student identity, clinical records, ch
 | Chat participant-only access | Implemented | `is_thread_participant`; `00037`; `00074` |
 | Small-cell suppression | Implemented | `MIN_CELL = 5`; `suppression.ts` |
 | Field-level encryption of notes/PSS-10 | **Not implemented** | Plain text columns at rest; platform disk encryption only |
-| Alias rotation / alias history | **Not implemented** | One alias per student; no rotation table or job |
+| Alias rotation | Implemented on reveal | `rotate_student_alias`; `00095` — one alias per student, retired after a break-glass reveal |
+| Student-controlled identity sharing | Implemented | `00096_identity_sharing.sql`; per-booking and per-thread `share_identity` toggles, off by default |
 | Automated retention/deletion | **Not implemented** | No retention job or purge policy in migrations |
 | External penetration test | **Not run** | No report in the repository |
 | Automatic alert to the head on break-glass | **Not implemented** | The head sees unreviewed entries in `/security` |
@@ -40,7 +41,7 @@ This document describes how DCAS protects student identity, clinical records, ch
 - Web registration generates it in `apps/web/app/api/auth/register/route.ts`; the mobile bootstrap generates it in `apps/mobile/lib/supabase/ensureStudent.ts`.
 - The alias is stored in `students.anonymous_alias` with a uniqueness constraint (`00020`, `00002`).
 - The alias is the routine display name in appointment boards, session lists, the student directory, chat, feedback, reports, dashboards, emergency pickers, and notification titles.
-- There is no alias rotation, alias history, or per-counselor alias. The same alias follows the student across sessions and referrals.
+- There is no alias history table and no schedule-based rotation. One event rotates the alias: a successful break-glass reveal (`00095`). The accessor keeps seeing the retired alias in the reveal panel, but every future surface shows a fresh `Client-NNNN`, so the identity they just learned cannot be recognised again from an alias. Historical rows (old notifications, audit entries) keep the alias that was true when they were written.
 
 ### 2.2 Identity fields
 
@@ -68,6 +69,7 @@ Only these paths may resolve a real identity:
 | Student's own session | The student | `students_select_own_or_oversight` |
 | Head/admin oversight reads | Guidance head, admin | RLS role check; boards still render aliases |
 | Break-glass reveal | Counselor or head with an active grant | Grant, review, caseload, expiry, audit |
+| Identity the student shared | The session's counselor or the head; the thread's counselor or the head | `get_appointment_identity` / `get_thread_identity` (`00096`); share flag + relationship re-check, no audit because the student consented |
 | Referral document | Creator, assignee, head | `get_referral_student` returns number/program, not full name/email |
 | Service-role route | Server code | Must re-check caller role and ownership in code |
 
@@ -82,6 +84,19 @@ Residual correlation risks:
 - referral documents are identifying by design;
 - the head/admin oversight role is broader than a counselor's caseload.
 
+### 2.5 Student-controlled identity sharing
+
+Pseudonymity is the default, but the student may choose to be known in two specific contexts (`00096_identity_sharing.sql`):
+
+- **Booking.** The mobile booking form has a **Reveal my identity to my counselor** switch, off by default. When on, the appointment stores `share_identity = true`. Only that session's assigned counselor and the guidance head can resolve the identity; nobody else sees a difference.
+- **Chat.** The open conversation shows the same switch; it writes `chat_threads.share_identity` through `set_thread_identity_shared`. Only the thread's counselor and the head can resolve it.
+
+The flag is a **new column defaulting to false**, not the legacy `is_anonymous` field. Existing rows therefore stay alias-only; consent is never inferred retroactively.
+
+Resolution goes through `get_appointment_identity` / `get_thread_identity`, both `SECURITY DEFINER` and gated on **both** the share flag and the caller's relationship to that exact appointment/thread. They return name, email, student number, program, year level, college, and contact number — never PSS-10 answers, session notes, chat bodies, or break-glass data. A direct call with a forged id returns zero rows.
+
+The student can turn sharing off again; both directions are allowed because the reveal is the student's decision. Shared identity is not a break-glass event and does not rotate the alias: the student chose it, so there is no need to invalidate the alias they already know.
+
 ---
 
 ## 3. Break-glass protocol
@@ -92,7 +107,7 @@ Residual correlation risks:
 2. **Caseload check.** For a counselor, the student must be on their caseload: an assigned appointment, an assigned referral, or a chat thread. The check runs in the API route and again at reveal.
 3. **Audit.** An `AFTER INSERT` trigger appends an `audit_logs` row with `action = 'break_glass.access'`, the student id, and a truncated justification (`00018`).
 4. **Review.** The guidance head reviews the event in `/security`. Review writes `reviewed_by` and `reviewed_at` through a head-only route, because the table has no client update policy.
-5. **Reveal.** `POST /api/staff/security/reveal` checks: active account; counselor or head role; an unexpired grant for that student; for a counselor, a completed review; for a counselor, caseload. It then reads the student's identity with the service-role client and writes its own `audit_logs` row.
+5. **Reveal.** `POST /api/staff/security/reveal` checks: active account; counselor or head role; an unexpired grant for that student; for a counselor, a completed review; for a counselor, caseload. It then reads the student's identity with the service-role client and writes its own `audit_logs` row. The same call retires the student's alias (`rotate_student_alias`, `00095`) so the identity cannot be recognised later from the alias the accessor just saw; the new alias is never returned to the browser.
 6. **Expiry.** After 30 minutes the grant no longer authorizes a reveal. A new emergency requires a new log and a new review.
 
 ### 3.2 What the head sees
@@ -272,9 +287,9 @@ The table lists the threat, the control, the residual risk, and the evidence.
 ### 6.4 Chat interception
 
 - **Threat:** a non-participant reads a thread, a realtime payload leaks message text, or a service-role bug exposes all messages.
-- **Control:** participant-only RLS (`is_thread_participant`); realtime payloads carry IDs/status, not bodies; notifications carry generic titles; service-role route access is limited.
-- **Residual:** no end-to-end encryption; a service-role key or database administrator can read messages; self-identification in messages is possible.
-- **Evidence:** `00011`, `00012`, `00037`, `00073`, `00074`, `chat-service.ts`.
+- **Control:** participant-only RLS (`is_thread_participant`); participants are the student, the assigned counselor, and the active guidance head (00092 oversight); faculty/admin/guidance_personnel remain excluded. Realtime payloads carry IDs/status, not bodies; notifications carry generic titles; service-role route access is limited.
+- **Residual:** no end-to-end encryption; a service-role key or database administrator can read messages; self-identification in messages is possible; the guidance head can read student threads without a separate audited action.
+- **Evidence:** `00011`, `00012`, `00037`, `00073`, `00074`, `00092`, `chat-service.ts`.
 
 ### 6.5 Meet link guessing or leakage
 

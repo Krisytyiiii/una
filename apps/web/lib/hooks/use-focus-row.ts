@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
  * a highlight ring. Hash-based (not search params) so no Suspense boundary
  * is needed and same-page toast clicks just retarget.
  *
- * Returns the currently focused row id (auto-cleared after 4s so the ring
+ * Returns the currently focused row id (auto-cleared after 3s so the ring
  * never sticks), or null.
  */
 export function useFocusRow(rowsKey: unknown): string | null {
@@ -36,7 +36,7 @@ export function useFocusRow(rowsKey: unknown): string | null {
 
   useEffect(() => {
     if (!focusedId) return;
-    const t = setTimeout(() => setFocusedId(null), 4000);
+    const t = setTimeout(() => setFocusedId(null), 3000);
     return () => clearTimeout(t);
   }, [focusedId]);
 

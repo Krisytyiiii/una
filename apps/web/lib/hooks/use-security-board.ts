@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import type { BreakGlassAttachment } from "@/lib/hooks/use-break-glass-attachments";
 
 export type SecurityGlassLog = {
   id: string;
@@ -29,6 +30,8 @@ export type SecurityBoardData = {
   audit: SecurityAuditRow[];
   names: Map<string, string>;
   aliases: Map<string, string>;
+  /** 00091 — proof images grouped by break-glass id. */
+  attachments: Map<string, BreakGlassAttachment[]>;
   students: { id: string; label: string }[];
   roleCounts: Map<string, number>;
   deactivated: number;
@@ -75,18 +78,34 @@ export async function fetchSecurityBoard(): Promise<SecurityBoardData> {
   }
 
   const studentIds = [...new Set(glassList.map((g) => g.student_id))];
-  const [{ data: studentRows }, { data: directory }] = await Promise.all([
+  const logIds = glassList.map((g) => g.id);
+  const [{ data: studentRows }, { data: directory }, { data: attachmentRows }] = await Promise.all([
     studentIds.length
       ? supabase.rpc("get_student_aliases", { ids: studentIds.slice(0, 200) })
       : Promise.resolve({ data: [] }),
     // Oversight break-glass picker: aliases only, never student numbers.
     supabase.rpc("list_emergency_students"),
+    // 00091 proof images for the visible events (RLS: head sees all).
+    logIds.length
+      ? supabase
+          .from("break_glass_attachments")
+          .select("id, break_glass_id, uploader_profile_id, storage_path, mime_type, size_bytes, created_at")
+          .in("break_glass_id", logIds.slice(0, 200))
+          .order("created_at", { ascending: true })
+      : Promise.resolve({ data: [] }),
   ]);
+  const attachments = new Map<string, BreakGlassAttachment[]>();
+  for (const a of (attachmentRows ?? []) as BreakGlassAttachment[]) {
+    const list = attachments.get(a.break_glass_id);
+    if (list) list.push(a);
+    else attachments.set(a.break_glass_id, [a]);
+  }
   return {
     me: user?.id ?? null,
     logs: glassList,
     audit: ((auditRows ?? []) as SecurityAuditRow[]),
     names: new Map(profs.map((p) => [p.id, p.full_name ?? p.email])),
+    attachments,
     aliases: new Map(
       ((studentRows ?? []) as { id: string; anonymous_alias: string | null }[]).map((s) => [s.id, s.anonymous_alias ?? "Student"])
     ),

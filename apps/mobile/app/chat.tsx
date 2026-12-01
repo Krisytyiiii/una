@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
+  Switch,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
@@ -33,6 +34,7 @@ import {
   messageableCounselors,
   openThread as openChatThread,
   sendMessage,
+  setThreadIdentityShared,
   type MessageableCounselor,
 } from '@dorsu/shared-services';
 import type { AppointmentRow, ChatMessageRow, ChatThreadRow } from '@dorsu/shared-types';
@@ -56,14 +58,14 @@ import { PressableScale } from '@/components/PressableScale';
 import { LumiFigure } from '@/components/mascot/Lumi';
 import { TabBar, TAB_BAR_BASE } from '@/components/TabBar';
 import { getSupabase } from '@/lib/supabase/client';
-import { loadCounselorDirectory } from '@/lib/counselors';
+import { loadCounselorDirectory, type ChatContact } from '@/lib/counselors';
 import { errorMessage } from '@/lib/errors';
 import { useNotificationCount } from '@/lib/notifications-context';
 
 type Me = { profileId: string; studentId: string; alias: string };
 type ChatView = 'list' | 'thread';
 
-/** One inbox row: a messageable counselor, or a leftover/closed thread. */
+/** One inbox row: a messageable contact, or a leftover/closed thread. */
 type InboxCard = {
   key: string;
   name: string;
@@ -75,7 +77,7 @@ type InboxCard = {
   closed: boolean;
   sortAt: number;
   thread?: ChatThreadRow;
-  counselor?: MessageableCounselor;
+  contact?: ChatContact;
 };
 
 const QUICK_REPLIES = ['Thank you', 'I need to talk', 'How do I reschedule?'];
@@ -140,15 +142,15 @@ function listStamp(iso: string): string {
 /**
  * Student <-> Guidance chat, backed by `chat_threads` / `chat_messages`.
  *
- * Two levels: the inbox lists the counselors from the student's confirmed (or
- * completed) sessions plus any leftover conversations; tapping one opens the
- * dialog. Counselors are the entry point because a thread with
- * `counselor_id = null` is invisible to every staff inbox (00037 participant
- * policy + the web board filters by counselor id). Selecting a counselor
- * lazily calls `openThread({ counselorId })`, which reuses the existing open
- * thread. Back from a dialog returns to the inbox, and back from the inbox
- * leaves the screen. The screen follows the RLS model: a student can only
- * open a thread for their own `students.id` and send as their own profile.
+ * Two levels: the inbox lists every active counselor plus the guidance head
+ * (00092 `chat_directory()`), with the student's confirmed-session counselors
+ * ordered first, then any leftover conversations; tapping one opens the
+ * dialog. Booking is not a prerequisite. Selecting a counselor lazily calls
+ * `openThread({ counselorId })`; selecting the head opens the student's
+ * Guidance Office thread (`counselor_id = null`), which the head answers.
+ * Back from a dialog returns to the inbox, and back from the inbox leaves the
+ * screen. The screen follows the RLS model: a student can only open a thread
+ * for their own `students.id` and send as their own profile.
  * Messages arrive through the published `chat_messages` table (00024);
  * inserts are optimistic-deduped by id so the realtime echo and the send
  * response never double-render.
@@ -163,7 +165,8 @@ export default function Chat() {
   const [counselorNames, setCounselorNames] = useState<Record<string, string>>({});
   const [counselorSpecialties, setCounselorSpecialties] = useState<Record<string, string>>({});
   const [sessionCounselors, setSessionCounselors] = useState<MessageableCounselor[]>([]);
-  const [awaitingCounselor, setAwaitingCounselor] = useState(false);
+  const [contacts, setContacts] = useState<ChatContact[]>([]);
+  const [headName, setHeadName] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -175,7 +178,8 @@ export default function Chat() {
   // Threads opened this visit. Used for the inbox "new reply" treatment; the
   // OS notification badge remains the cross-launch signal.
   const [seen, setSeen] = useState<Record<string, true>>({});
-  const [bannerOpen, setBannerOpen] = useState(true);
+  // Identity sharing is per thread (00096): the switch writes immediately.
+  const [identityBusy, setIdentityBusy] = useState(false);
   // Scroll awareness for the "jump to latest" affordance. The button only
   // appears after the reader drags away from the bottom, so programmatic
   // auto-scrolls on open/send never flash it.
@@ -223,32 +227,19 @@ export default function Chat() {
         loadCounselorDirectory(supabase),
         listStudentAppointments(supabase, found.studentId),
       ]);
-      // Heads can own a `counselors` row but are not chat participants
-      // (00037/00060): the staff board never lists student threads for them,
-      // so a thread bound to a head would go unanswered. Hide both the contact
-      // card and any leftover thread bound to one.
-      const headCounselorIds = new Set(
-        Object.entries(directory.roles)
-          .filter(([, role]) => role === 'guidance_head')
-          .map(([counselorId]) => counselorId),
-      );
-      const visibleThreads = rows.filter(
-        (t) => !t.counselor_id || !headCounselorIds.has(t.counselor_id),
-      );
+      // Every active counselor and the guidance head is reachable without a
+      // booking (00092). The head appears once as the Guidance Office contact
+      // (counselor_id null), so no per-thread filtering is needed.
+      const visibleThreads = rows;
       setThreads(visibleThreads);
       setCounselorNames(directory.names);
       setCounselorSpecialties(directory.specialties);
-      // Confirmed + completed sessions are the only counselors a student may
-      // message; one contact per counselor regardless of session count.
+      setContacts(directory.contacts);
+      setHeadName(directory.headName);
+      // Sessions only affect ordering now: a student's confirmed counselors
+      // are listed first, then the rest alphabetically.
       const appts = (appointments ?? []) as AppointmentRow[];
-      setSessionCounselors(
-        messageableCounselors(appts).filter((c) => !headCounselorIds.has(c.counselorId)),
-      );
-      // A booked-but-unconfirmed request has no counselor yet, so the empty
-      // state should point at Sessions rather than asking them to book again.
-      setAwaitingCounselor(
-        appts.some((a) => a.status === 'pending' || a.status === 'assigned'),
-      );
+      setSessionCounselors(messageableCounselors(appts));
 
       // One bounded read per conversation for the "last message" preview.
       // Students keep a handful of threads, so N small reads stay cheap.
@@ -343,7 +334,6 @@ export default function Chat() {
     setSeen((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
 
   const resetThreadExtras = useCallback(() => {
-    setBannerOpen(true);
     setAtBottom(true);
     setUserScrolled(false);
     setAwayCount(0);
@@ -373,14 +363,16 @@ export default function Chat() {
   };
 
   /**
-   * Tapping a counselor card. Reuses the open thread when one exists;
-   * otherwise creates one bound to that counselor so the staff inbox can
-   * actually see it (00037 keeps threads participant-only).
+   * Tapping a contact card. Reuses the open thread when one exists; otherwise
+   * creates one bound to that counselor (participant-private) or, for the
+   * guidance head, the student's Guidance Office thread (counselor_id null).
    */
-  const openWithCounselor = async (entry: MessageableCounselor) => {
+  const openWithContact = async (entry: ChatContact) => {
     if (!me || opening) return;
     const existing = threads.find(
-      (t) => t.status === 'open' && t.counselor_id === entry.counselorId,
+      (t) =>
+        t.status === 'open' &&
+        (entry.counselorId ? t.counselor_id === entry.counselorId : t.counselor_id === null),
     );
     if (existing) {
       await openConversation(existing);
@@ -393,12 +385,12 @@ export default function Chat() {
     setError('');
     setOpening(true);
     resetThreadExtras();
-    setStartingFor(entry.counselorId);
+    setStartingFor(entry.counselorId ?? entry.profileId);
     try {
       const supabase = getSupabase();
       const created = (await openChatThread(supabase, {
         studentId: me.studentId,
-        counselorId: entry.counselorId,
+        counselorId: entry.counselorId ?? undefined,
       })) as ChatThreadRow;
       setThread(created);
       markSeen(created.id);
@@ -420,6 +412,32 @@ export default function Chat() {
     } finally {
       setStartingFor(null);
       setOpening(false);
+    }
+  };
+
+  /**
+   * Reveal/hide the student's identity for this thread (00096). The server
+   * only accepts it from the thread's own student, so the switch is a
+   * request, not a local-only flag — reflect it only after the RPC succeeds.
+   */
+  const toggleIdentity = async (next: boolean) => {
+    if (!thread || identityBusy) return;
+    setIdentityBusy(true);
+    setError('');
+    try {
+      const ok = await setThreadIdentityShared(getSupabase(), {
+        threadId: thread.id,
+        shared: next,
+      });
+      if (!ok) throw new Error('Could not update identity sharing.');
+      setThread((prev) => (prev ? { ...prev, share_identity: next } : prev));
+      setThreads((prev) =>
+        prev.map((t) => (t.id === thread.id ? { ...t, share_identity: next } : t)),
+      );
+    } catch (e) {
+      setError(errorMessage(e, 'Could not update identity sharing. Please try again.'));
+    } finally {
+      setIdentityBusy(false);
     }
   };
 
@@ -484,40 +502,61 @@ export default function Chat() {
   };
 
   const counselorName = thread?.counselor_id ? counselorNames[thread.counselor_id] : undefined;
-  const who = counselorName ?? (thread?.counselor_id ? 'Counselor' : 'Guidance Office');
+  const who = thread?.counselor_id
+    ? counselorName ?? 'Counselor'
+    : headName ?? 'Guidance Office';
   const whoSpecialty = thread?.counselor_id
     ? counselorSpecialties[thread.counselor_id]
-    : undefined;
+    : headName
+      ? 'Guidance Head'
+      : undefined;
   const closed = thread?.status === 'closed';
 
-  // One card per messageable counselor, then leftover/closed conversations.
-  // Open threads for a counselor are folded into that counselor's card so the
-  // same conversation never appears twice.
+  // One card per contact (all active counselors + the guidance head), then
+  // leftover/closed conversations. Open threads are folded into the matching
+  // contact card so the same conversation never appears twice.
   const inboxCards = useMemo<InboxCard[]>(() => {
     const cards: InboxCard[] = [];
 
-    for (const entry of sessionCounselors) {
+    // Confirmed-session counselors lead the list; everyone else follows in
+    // directory (alphabetical) order.
+    const sessionRank = new Map<string, number>();
+    sessionCounselors.forEach((c, i) => sessionRank.set(c.counselorId, i));
+    const ordered = [...contacts].sort((a, b) => {
+      const ra = a.counselorId ? sessionRank.get(a.counselorId) ?? 999 : 1000;
+      const rb = b.counselorId ? sessionRank.get(b.counselorId) ?? 999 : 1000;
+      return ra - rb;
+    });
+
+    for (const entry of ordered) {
       const openThread = threads.find(
-        (t) => t.status === 'open' && t.counselor_id === entry.counselorId,
+        (t) =>
+          t.status === 'open' &&
+          (entry.counselorId ? t.counselor_id === entry.counselorId : t.counselor_id === null),
       );
       const preview = openThread ? previews[openThread.id] : undefined;
-      const stamp = preview?.created_at ?? openThread?.updated_at ?? entry.scheduledAt;
+      // Cards with no conversation sort below active ones; a student's own
+      // session counselors stay above the rest until someone writes.
+      const session = entry.counselorId ? sessionRank.get(entry.counselorId) : undefined;
+      const stamp = preview?.created_at ?? openThread?.updated_at ?? null;
       cards.push({
-        key: `counselor-${entry.counselorId}`,
-        name: counselorNames[entry.counselorId] ?? 'Counselor',
-        subtitle: counselorSpecialties[entry.counselorId] ?? 'Guidance counselor',
+        key: `contact-${entry.counselorId ?? entry.profileId}`,
+        name: entry.name,
+        subtitle:
+          entry.specialty ??
+          (entry.role === 'guidance_head' ? 'Guidance Head' : 'Guidance counselor'),
         preview: preview?.body ?? 'No messages yet — say hello',
         mine: preview?.sender_profile_id === me?.profileId,
-        time: listStamp(stamp),
+        time: stamp ? listStamp(stamp) : '',
         unread:
           openThread !== undefined &&
           preview !== undefined &&
           preview.sender_profile_id !== me?.profileId &&
           !seen[openThread.id],
         closed: false,
-        sortAt: new Date(stamp).getTime(),
+        sortAt: stamp ? new Date(stamp).getTime() : session !== undefined ? 1 : 0,
         thread: openThread,
-        counselor: entry,
+        contact: entry,
       });
     }
 
@@ -555,8 +594,8 @@ export default function Chat() {
       (a, b) => Number(b.unread) - Number(a.unread) || b.sortAt - a.sortAt,
     );
   }, [
+    contacts,
     counselorNames,
-    counselorSpecialties,
     me?.profileId,
     previews,
     seen,
@@ -571,8 +610,8 @@ export default function Chat() {
       : inboxCards.filter((card) =>
           `${card.name} ${card.subtitle} ${card.preview}`.toLowerCase().includes(query),
         );
-  const counselorCards = visibleCards.filter((card) => card.counselor !== undefined);
-  const otherCards = visibleCards.filter((card) => card.counselor === undefined);
+  const contactCards = visibleCards.filter((card) => card.contact !== undefined);
+  const otherCards = visibleCards.filter((card) => card.contact === undefined);
   const unreadTotal = inboxCards.filter((card) => card.unread).length;
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -603,16 +642,17 @@ export default function Chat() {
       unread={card.unread}
       closed={card.closed}
       busy={
-        card.counselor !== undefined &&
-        startingFor === card.counselor.counselorId
+        card.contact !== undefined &&
+        startingFor === (card.contact.counselorId ?? card.contact.profileId)
       }
       accessibilityHint={
-        card.counselor
-          ? counselorSpecialties[card.counselor.counselorId] ?? 'Guidance counselor'
+        card.contact
+          ? card.contact.specialty ??
+            (card.contact.role === 'guidance_head' ? 'Guidance Head' : 'Guidance counselor')
           : undefined
       }
       onPress={() => {
-        if (card.counselor) void openWithCounselor(card.counselor);
+        if (card.contact) void openWithContact(card.contact);
         else if (card.thread) void openConversation(card.thread);
       }}
     />
@@ -639,7 +679,7 @@ export default function Chat() {
               </View>
 
               <Text style={styles.heroSub}>
-                Talk with the counselor who knows you — under your alias.
+                Message any counselor or the guidance head — no booking needed.
               </Text>
 
               {unreadTotal > 0 ? (
@@ -726,18 +766,20 @@ export default function Chat() {
                   </View>
                 ) : null}
 
-                {counselorCards.length > 0 ? (
+                {contactCards.length > 0 ? (
                   <View style={styles.section}>
                     <View style={styles.sectionHead}>
                       <View style={styles.sectionTitleRow}>
-                        <Text style={styles.sectionEyebrow}>YOUR CARE TEAM</Text>
+                        <Text style={styles.sectionEyebrow}>GUIDANCE TEAM</Text>
                         <View style={styles.sectionCount}>
-                          <Text style={styles.sectionCountText}>{counselorCards.length}</Text>
+                          <Text style={styles.sectionCountText}>{contactCards.length}</Text>
                         </View>
                       </View>
-                      <Text style={styles.sectionHint}>From your confirmed sessions</Text>
+                      <Text style={styles.sectionHint}>
+                        All counselors and the guidance head
+                      </Text>
                     </View>
-                    {counselorCards.map(renderInboxCard)}
+                    {contactCards.map(renderInboxCard)}
                   </View>
                 ) : null}
 
@@ -761,31 +803,26 @@ export default function Chat() {
                     <View style={styles.emptyIconLumi}>
                       <LumiFigure look={4} feel="happy" size={64} />
                     </View>
-                    <Text style={styles.emptyTitle}>
-                      {awaitingCounselor
-                        ? 'Waiting for confirmation'
-                        : 'No counselors to message yet'}
-                    </Text>
+                    <Text style={styles.emptyTitle}>No counselors available yet</Text>
                     <Text style={styles.emptyText}>
-                      {awaitingCounselor
-                        ? 'Your session request is with the Guidance Office. Once a counselor confirms it, they appear here.'
-                        : 'Once a counselor confirms your session, they show up here and you can chat privately.'}
+                      The guidance team will appear here as soon as the office is set up. No
+                      booking is needed to start a conversation.
                     </Text>
-                    {awaitingCounselor ? (
-                      <Button
-                        label="View my sessions"
-                        onPress={() => router.push('/(tabs)/sessions')}
-                      />
-                    ) : (
-                      <Button label="Book a session" onPress={() => router.push('/book')} />
-                    )}
+                    <Button
+                      label="Reload"
+                      variant="outline"
+                      onPress={() => {
+                        setError('');
+                        void loadInbox();
+                      }}
+                    />
                   </View>
                 ) : null}
 
                 <View style={styles.inboxFooter}>
                   <MessageCircle size={12} color={colors.muted} />
                   <Text style={styles.inboxFooterText}>
-                    Only you and your counselor can read these messages.
+                    Only you and the guidance team can read these messages.
                   </Text>
                 </View>
               </ScrollView>
@@ -835,23 +872,35 @@ export default function Chat() {
               behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
               keyboardVerticalOffset={0}
             >
-              {bannerOpen ? (
-                <View style={styles.privacyBanner}>
-                  <ShieldCheck size={15} color={colors.ink} />
+              <View style={styles.privacyBanner}>
+                <ShieldCheck size={15} color={colors.ink} />
+                <View style={styles.flex}>
                   <Text style={styles.privacyText}>
-                    Chatting as <Text style={styles.privacyAlias}>{me?.alias ?? 'your alias'}</Text>.
-                    Your name stays hidden unless safety requires it.
+                    {thread?.share_identity
+                      ? 'Your real name and contact details are visible to your counselor in this chat.'
+                      : 'Chatting as '}
+                    {!thread?.share_identity ? (
+                      <>
+                        <Text style={styles.privacyAlias}>{me?.alias ?? 'your alias'}</Text>.
+                        Your counselor only sees your alias.
+                      </>
+                    ) : null}
                   </Text>
-                  <Pressable
-                    onPress={() => setBannerOpen(false)}
-                    hitSlop={hitSlop}
-                    accessibilityRole="button"
-                    accessibilityLabel="Dismiss privacy notice"
-                  >
-                    <X size={13} color={colors.muted} />
-                  </Pressable>
+                  <View style={styles.identityRow}>
+                    <Text style={styles.identityLabel}>Reveal my identity</Text>
+                    <Switch
+                      value={thread?.share_identity ?? false}
+                      onValueChange={(next) => void toggleIdentity(next)}
+                      disabled={identityBusy || opening || !thread}
+                      accessibilityRole="switch"
+                      accessibilityLabel="Reveal my identity in this chat"
+                      accessibilityState={{ checked: thread?.share_identity ?? false }}
+                      trackColor={{ true: colors.sun, false: colors.border }}
+                      thumbColor={colors.white}
+                    />
+                  </View>
                 </View>
-              ) : null}
+              </View>
 
               {opening ? (
                 <View style={styles.center}>
@@ -930,7 +979,7 @@ export default function Chat() {
                         <View style={styles.threadFooter}>
                           <Lock size={11} color={colors.muted} />
                           <Text style={styles.threadFooterText}>
-                            Private thread · only you and {who}
+                            Private thread · only you, {who}, and office oversight
                           </Text>
                         </View>
                       ) : undefined
@@ -1322,7 +1371,7 @@ const styles = StyleSheet.create({
   },
   privacyBanner: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.sm,
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
@@ -1332,13 +1381,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.sunSoft,
   },
   privacyText: {
-    flex: 1,
     fontFamily: fontFamily.regular,
     fontSize: fontSize.xs,
     lineHeight: fontSize.xs + 4,
     color: colors.ink,
   },
   privacyAlias: { fontFamily: fontFamily.bold },
+  identityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  identityLabel: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.xs,
+    color: colors.ink,
+  },
   listWrap: { flex: 1 },
   list: {
     paddingHorizontal: spacing.md,
