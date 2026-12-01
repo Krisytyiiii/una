@@ -8,6 +8,7 @@ import { listNotifications, markNotificationRead } from '@dorsu/shared-services'
 import { getSupabase } from '@/lib/supabase/client';
 import { useNotificationCount } from '@/lib/notifications-context';
 import { notificationDestination } from '@/lib/notification-links';
+import { notificationBody } from '@/lib/notification-copy';
 import { colors, fontFamily, fontSize, radius, spacing } from '@/theme';
 
 type Notice = {
@@ -27,12 +28,6 @@ function timeShort(iso: string): string {
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
-}
-
-/** Only broadcast/office copy may show a body; clinical rows are title-only. */
-function safeBody(n: Notice): string | null {
-  if (!n.body) return null;
-  return n.type === 'announcement' || n.type === 'system' ? n.body : null;
 }
 
 function destinationFor(link: string | null): string | null {
@@ -109,13 +104,15 @@ export default function Notifications() {
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
           {rows.map((n) => {
-            const body = safeBody(n);
+            // Always render a phrase under the title — the generic type copy
+            // keeps clinical rows opaque (see lib/notification-copy.ts).
+            const body = notificationBody(n);
             return (
               <Pressable
                 key={n.id}
                 onPress={() => void open(n)}
                 accessibilityRole="button"
-                accessibilityLabel={`${n.is_read ? '' : 'Unread: '}${n.title}. ${timeShort(n.created_at)}`}
+                accessibilityLabel={`${n.is_read ? '' : 'Unread: '}${n.title}. ${body} ${timeShort(n.created_at)}`}
                 style={[styles.card, !n.is_read && styles.unread]}
               >
                 <View style={styles.cardHead}>
@@ -124,11 +121,9 @@ export default function Notifications() {
                   </Text>
                   <Text style={styles.time}>{timeShort(n.created_at)}</Text>
                 </View>
-                {body ? (
-                  <Text style={styles.body} numberOfLines={3}>
-                    {body}
-                  </Text>
-                ) : null}
+                <Text style={styles.body} numberOfLines={3}>
+                  {body}
+                </Text>
                 {!n.is_read ? (
                   <View style={styles.pill}>
                     <Text style={styles.pillText}>{busyId === n.id ? 'Marking…' : 'New'}</Text>

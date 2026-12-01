@@ -81,6 +81,10 @@ dispatcher runs inside Supabase (`pg_cron` + `pg_net`).
   no body; appointment/reminder copy is generic. Never add names, aliases,
   session-note text, PSS-10 answers, or break-glass results to
   `notifications.body` or a push payload.
+- The push `body` is never a bare title: `dispatch_push_notifications()`
+  (00098) fills a generic per-type phrase when the row has no body, using the
+  same copy as `apps/mobile/lib/notification-copy.ts`. Only
+  `announcement`/`system` rows print their own body, exactly as in the inbox.
 - `data` carries IDs and the deep link, nothing else.
 - `notification_deliveries` has RLS enabled with no client policies; only the
   security-definer dispatcher/service role can read or write it.
