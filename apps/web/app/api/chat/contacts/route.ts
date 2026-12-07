@@ -10,13 +10,13 @@ export type ChatContact = {
 };
 
 /**
- * GET /api/chat/contacts — office contact directory for faculty + counselor chat.
+ * GET /api/chat/contacts — office contact directory for faculty + staff chat.
  * Faculty clients cannot read other profiles (RLS intentionally excludes
  * them), so the server resolves names for the narrow set each role may
  * message: faculty see active counselors + the active guidance head;
- * counselors see active faculty (e.g. to follow up on who referred a
- * student). Only profile id, name, role, and specialization leave this
- * route — no emails or rows.
+ * counselors and the guidance head see active faculty (e.g. to follow up on
+ * who referred a student). Only profile id, name, role, and specialization
+ * leave this route — no emails or rows.
  */
 export async function GET() {
   const supabase = await createClient();
@@ -34,14 +34,14 @@ export async function GET() {
   if ((profile as { is_active?: boolean | null } | null)?.is_active === false) {
     return NextResponse.json({ error: "Account deactivated." }, { status: 403 });
   }
-  if (role !== "faculty" && role !== "counselor") {
-    return NextResponse.json({ error: "Faculty or counselor only." }, { status: 403 });
+  if (role !== "faculty" && role !== "counselor" && role !== "guidance_head") {
+    return NextResponse.json({ error: "Faculty or staff only." }, { status: 403 });
   }
 
   const admin = createAdminClient();
-  // Counselors message faculty (follow-ups on referrals); faculty message
-  // the office (counselors + head).
-  if (role === "counselor") {
+  // Counselors and the head message faculty (referral follow-ups); faculty
+  // message the office (counselors + head).
+  if (role === "counselor" || role === "guidance_head") {
     const { data: faculty } = await admin
       .from("profiles")
       .select("id, full_name")

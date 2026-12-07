@@ -347,15 +347,15 @@ export function ReferralExcelModal({
       // referred students have no account yet, so a miss files as a walk-in
       // under the typed name/number. There is no browse-all list.
       const supabase = createClient();
-      let match: { id: string; anonymous_alias: string | null } | null = selected
-        ? { id: selected.id, anonymous_alias: selected.anonymous_alias }
+      let match: { id: string; full_name: string } | null = selected
+        ? { id: selected.id, full_name: selected.display_name }
         : null;
       if (!match) {
         const { data: matchRows, error: matchError } = await supabase.rpc("lookup_student_for_referral", {
           p_student_no: studentNo.trim(),
         });
         if (matchError) throw new Error("Couldn't check that student number — please try again.");
-        match = ((matchRows ?? []) as { id: string; anonymous_alias: string | null }[])[0] ?? null;
+        match = ((matchRows ?? []) as { id: string; full_name: string }[])[0] ?? null;
       }
       if (!facultyId) {
         throw new Error("Your faculty record isn't linked yet — ask the guidance head to finish setup.");
@@ -375,10 +375,10 @@ export function ReferralExcelModal({
         referringFacultyId: facultyId,
       })) as { id?: string } | null;
       toast.success("Referral sent — the student and the guidance head were notified.");
-      // Instant list update: prepend the created row (with its alias) so the
-      // history shows it with the toast — onSubmitted refetch reconciles after.
+      // Instant list update: prepend the created row (with the student's name)
+      // so the history shows it with the toast — onSubmitted refetch reconciles.
       if (created?.id) {
-        const alias = match?.anonymous_alias ?? null;
+        const alias = match?.full_name ?? null;
         upsertReferralRow(qc, created as unknown as ReferralsRow, alias);
       }
       const kinds = classificationSummary(classifications);

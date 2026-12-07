@@ -1,9 +1,7 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import type { AppointmentRow } from '@dorsu/shared-types';
-import type { PreSessionPss10State } from '@dorsu/shared-services';
+import { SESSION_SOURCE_LABEL, sessionSource } from '@dorsu/shared-services';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
-import CircleCheckBig from 'lucide-react-native/icons/circle-check-big';
-import CircleAlert from 'lucide-react-native/icons/circle-alert';
 import Clock from 'lucide-react-native/icons/clock';
 import Info from 'lucide-react-native/icons/info';
 import MapPin from 'lucide-react-native/icons/map-pin';
@@ -31,16 +29,16 @@ type Props = {
   appointment: AppointmentRow;
   counselorName?: string;
   counselorSpecialty?: string;
-  /** `preSessionPss10State(...)` for this row. */
-  checkinState: PreSessionPss10State;
-  /** Timestamp of the newest linked check-in, when one exists. */
-  checkinAt?: string;
-  /** The student's own scored check-in for this session, when one is linked. */
+  /** The single scored PSS-10 linked to this session, when one exists. */
   checkinResult?: CheckinSummary;
   /** Submitted star rating, when the student already rated this session. */
   rating?: number;
   /** In-progress rating selection (not yet submitted). */
   draftRating?: number;
+  /** Comment submitted with the rating, when there is one. */
+  ratingComment?: string;
+  /** In-progress feedback comment (not yet submitted). */
+  draftComment?: string;
   ratingBusy?: boolean;
   /** Confirmed/pending/assigned AND still in the future. */
   active: boolean;
@@ -50,9 +48,9 @@ type Props = {
   onOpen: () => void;
   onReschedule: () => void;
   onCancel: () => void;
-  onCheckin: () => void;
   onMessage: () => void;
   onDraftRating: (value: number) => void;
+  onDraftComment: (value: string) => void;
   onSubmitRating: () => void;
 };
 
@@ -66,11 +64,11 @@ export function SessionCard({
   appointment,
   counselorName,
   counselorSpecialty,
-  checkinState,
-  checkinAt,
   checkinResult,
   rating,
   draftRating,
+  ratingComment,
+  draftComment,
   ratingBusy = false,
   active,
   canReschedule,
@@ -78,20 +76,22 @@ export function SessionCard({
   onOpen,
   onReschedule,
   onCancel,
-  onCheckin,
   onMessage,
   onDraftRating,
+  onDraftComment,
   onSubmitRating,
 }: Props) {
   const parts = dayParts(appointment.scheduled_at);
   const onDark = featured;
   const confirmed = appointment.status === 'confirmed';
-  const needsCheckin =
-    active && confirmed && (checkinState === 'missing' || checkinState === 'expired');
-  const checkinDone = confirmed && checkinState === 'complete';
+  // Head-assigned sessions may chat too (00103); confirmation is not required
+  // before the first message.
+  const messageable = confirmed || appointment.status === 'assigned';
   const counselorLabel = appointment.counselor_id
     ? counselorName ?? 'Assigned counselor'
     : 'Awaiting counselor';
+  const source = sessionSource(appointment);
+  const referral = source === 'referral';
 
   return (
     <PressableScale
@@ -141,6 +141,27 @@ export function SessionCard({
         )}
       </View>
 
+      <View style={styles.sourceRow}>
+        <View
+          style={[
+            styles.sourcePill,
+            referral ? styles.sourcePillReferral : styles.sourcePillDefault,
+            onDark && !referral && styles.sourcePillOnDark,
+          ]}
+        >
+          <Text
+            style={[
+              styles.sourceText,
+              referral ? styles.sourceTextReferral : null,
+              onDark && !referral ? styles.sourceTextOnDark : null,
+            ]}
+          >
+            {referral ? 'PRIORITY · ' : ''}
+            {SESSION_SOURCE_LABEL[source]}
+          </Text>
+        </View>
+      </View>
+
       <View style={styles.metaRow}>
         <View style={styles.metaItem}>
           {appointment.mode === 'online' ? (
@@ -186,46 +207,10 @@ export function SessionCard({
         </View>
       </View>
 
-      {checkinDone && !checkinResult ? (
-        <View style={[styles.okRow, onDark && styles.okRowOnDark]}>
-          <CircleCheckBig size={13} color={onDark ? colors.sun : colors.success} />
-          <Text style={[styles.okText, onDark && styles.okTextOnDark]}>
-            Pre-session check-in complete
-            {checkinAt
-              ? ` · ${new Date(checkinAt).toLocaleDateString('en-US', {
-                  month: 'short',
-                  day: 'numeric',
-                })}`
-              : ''}
-          </Text>
-        </View>
-      ) : null}
-
       {/* The student's own scored result — shown for upcoming and past
           sessions alike so the care record on screen matches the one their
           counselor reads. Never sent through notifications. */}
       {checkinResult ? <CheckinResult summary={checkinResult} onDark={onDark} /> : null}
-
-      {needsCheckin ? (
-        <View style={[styles.alert, onDark && styles.alertOnDark]}>
-          <View style={styles.alertHead}>
-            <CircleAlert size={14} color={onDark ? colors.sun : colors.warn} />
-            <Text style={[styles.alertTitle, onDark && styles.alertTitleOnDark]}>
-              {checkinState === 'expired' ? 'Check-in expired' : 'Check-in needed'}
-            </Text>
-          </View>
-          <Text style={[styles.alertText, onDark && styles.alertTextOnDark]}>
-            {checkinState === 'expired'
-              ? 'Your last check-in is older than 7 days. Complete a fresh one before this session.'
-              : 'A short check-in helps your counselor prepare for this session.'}
-          </Text>
-          {!featured ? (
-            <View style={styles.alertAction}>
-              <Button label="Pre-session check-in" onPress={onCheckin} />
-            </View>
-          ) : null}
-        </View>
-      ) : null}
 
       {active && confirmed && appointment.mode === 'online' && appointment.meeting_url ? (
         <View style={styles.videoPill}>
@@ -242,15 +227,13 @@ export function SessionCard({
             onPress={onOpen}
             style={styles.flex}
           />
-          {needsCheckin ? (
-            <Button label="Check in" variant="accent" onPress={onCheckin} style={styles.flex} />
-          ) : active && confirmed ? (
+          {active && messageable ? (
             <Button label="Message" variant="accent" onPress={onMessage} style={styles.flex} />
           ) : null}
         </View>
       ) : null}
 
-      {!featured && active && confirmed ? (
+      {!featured && active && messageable ? (
         <View style={styles.mt}>
           <Button label="Message counselor" onPress={onMessage} />
         </View>
@@ -292,10 +275,15 @@ export function SessionCard({
           </View>
 
           {rating !== undefined ? (
-            <View style={styles.ratedPill}>
-              <Text style={styles.ratedText}>You rated this session</Text>
-              <Text style={styles.ratedValue}>{rating}★</Text>
-            </View>
+            <>
+              <View style={styles.ratedPill}>
+                <Text style={styles.ratedText}>You rated this session</Text>
+                <Text style={styles.ratedValue}>{rating}★</Text>
+              </View>
+              {ratingComment ? (
+                <Text style={styles.ratedComment}>{ratingComment}</Text>
+              ) : null}
+            </>
           ) : (
             <>
               <StarRating
@@ -303,9 +291,24 @@ export function SessionCard({
                 onChange={onDraftRating}
                 size={24}
               />
+              {/* Comments are optional. The wrapper claims the touch so typing
+                  never opens the session details sheet underneath. */}
+              <View onStartShouldSetResponder={() => true}>
+                <TextInput
+                  value={draftComment ?? ''}
+                  onChangeText={onDraftComment}
+                  placeholder="Anything you'd like to add? (optional)"
+                  placeholderTextColor={colors.muted}
+                  multiline
+                  maxLength={2000}
+                  textAlignVertical="top"
+                  accessibilityLabel="Feedback comment"
+                  style={styles.rateInput}
+                />
+              </View>
               <View style={styles.mt}>
                 <Button
-                  label={ratingBusy ? 'Sending…' : 'Submit rating'}
+                  label={ratingBusy ? 'Sending…' : 'Submit feedback'}
                   disabled={!draftRating || ratingBusy}
                   onPress={onSubmitRating}
                 />
@@ -435,6 +438,27 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
+  sourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: -spacing.xs,
+  },
+  sourcePill: {
+    borderRadius: radius + 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+  },
+  sourcePillDefault: { backgroundColor: colors.sky },
+  sourcePillReferral: { backgroundColor: colors.sun },
+  sourcePillOnDark: { backgroundColor: colors.blueDark },
+  sourceText: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.xxs,
+    letterSpacing: 0.3,
+    color: colors.blue,
+  },
+  sourceTextReferral: { color: colors.ink },
+  sourceTextOnDark: { color: colors.sun },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   metaText: {
     flexShrink: 1,
@@ -579,6 +603,24 @@ const styles = StyleSheet.create({
   },
   ratedValue: {
     fontFamily: fontFamily.bold,
+    fontSize: fontSize.sm,
+    color: colors.ink,
+  },
+  ratedComment: {
+    fontFamily: fontFamily.regular,
+    fontSize: fontSize.xs,
+    lineHeight: fontSize.xs + 5,
+    color: colors.muted,
+  },
+  rateInput: {
+    minHeight: 64,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    borderRadius: radius + 4,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    fontFamily: fontFamily.regular,
     fontSize: fontSize.sm,
     color: colors.ink,
   },

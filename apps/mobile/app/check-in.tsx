@@ -115,14 +115,11 @@ export default function CheckIn() {
     start?: string;
     /** '1' when the student turned on "Reveal my identity" at booking (00096). */
     share?: string;
-    appointmentId?: string;
   }>();
-  // With booking params this screen books a session after the PSS-10. With an
-  // appointmentId it records a pre-session check-in for that confirmed
-  // session. Without either ("Stress check" on Home) it only records the
-  // assessment.
+  // With booking params this screen books a session after the PSS-10. Without
+  // them it only records a standalone stress check. The pre-session check-in
+  // was retired in favour of the single booking assessment.
   const bookingMode = Boolean(params.concern && params.mode && params.date && params.time);
-  const preSessionMode = !bookingMode && Boolean(params.appointmentId);
 
   const current = answers[index] ?? -1;
   const last = index === TOTAL - 1;
@@ -256,16 +253,8 @@ export default function CheckIn() {
     }),
   ).current;
 
-  const screenTitle = bookingMode
-    ? 'Book a session'
-    : preSessionMode
-      ? 'Pre-session check-in'
-      : 'Stress check';
-  const eyebrow = bookingMode
-    ? 'STEP 2 OF 2 · CHECK-IN'
-    : preSessionMode
-      ? 'BEFORE YOUR SESSION'
-      : 'A MOMENT FOR YOU';
+  const screenTitle = bookingMode ? 'Book a session' : 'Stress check';
+  const eyebrow = bookingMode ? 'STEP 2 OF 2 · CHECK-IN' : 'A MOMENT FOR YOU';
 
   const finish = async () => {
     if (busy) return;
@@ -355,9 +344,6 @@ export default function CheckIn() {
       const pss = (await submitPss10(supabase, {
         studentId: student.id,
         answers,
-        ...(preSessionMode && params.appointmentId
-          ? { appointmentId: params.appointmentId }
-          : {}),
       })) as {
         id: string;
       };
@@ -398,32 +384,14 @@ export default function CheckIn() {
   }, [done, halo]);
 
   if (done) {
-    const doneTitle = bookingMode
-      ? 'You’re booked and checked in'
-      : preSessionMode
-        ? 'Pre-session check-in saved'
-        : 'Check-in saved';
+    const doneTitle = bookingMode ? 'You’re booked and checked in' : 'Check-in saved';
     const doneBody = bookingMode
       ? 'Your counselor will see your answers before the session, so you can start faster.'
-      : preSessionMode
-        ? 'Your counselor can review this before your session. You can still update the check-in from your session card.'
-        : 'Your answers are saved privately. Your counselor can see them when you meet.';
-    const primaryLabel = bookingMode
-      ? 'Open messages'
-      : preSessionMode
-        ? 'View my sessions'
-        : 'Back to home';
-    const primaryTo = bookingMode ? '/chat' : preSessionMode ? '/(tabs)/sessions' : '/(tabs)/home';
-    const secondaryLabel = bookingMode
-      ? 'View my sessions'
-      : preSessionMode
-        ? 'Back to home'
-        : 'Book a session';
-    const secondaryTo = bookingMode
-      ? '/(tabs)/sessions'
-      : preSessionMode
-        ? '/(tabs)/home'
-        : '/book';
+      : 'Your answers are saved privately. Your counselor can see them when you meet.';
+    const primaryLabel = bookingMode ? 'Open messages' : 'Back to home';
+    const primaryTo = bookingMode ? '/chat' : '/(tabs)/home';
+    const secondaryLabel = bookingMode ? 'View my sessions' : 'Book a session';
+    const secondaryTo = bookingMode ? '/(tabs)/sessions' : '/book';
 
     return (
       <View style={styles.root}>
@@ -492,9 +460,7 @@ export default function CheckIn() {
                 <View style={styles.flex}>
                   <Text style={styles.doneRowTitle}>Private to your counselor</Text>
                   <Text style={styles.doneRowSub}>
-                    {bookingMode || preSessionMode
-                      ? 'Linked to your session'
-                      : 'Only visible in your care record'}
+                    {bookingMode ? 'Linked to your session' : 'Only visible in your care record'}
                   </Text>
                 </View>
               </View>
@@ -687,7 +653,7 @@ export default function CheckIn() {
           <View style={styles.privacy}>
             <ShieldCheck size={14} color={colors.blue} />
             <Text style={styles.privacyText}>
-              {bookingMode || preSessionMode
+              {bookingMode
                 ? 'Private — linked to your session and visible only to your counselor.'
                 : 'Private — only your counselor can see your answers.'}
             </Text>

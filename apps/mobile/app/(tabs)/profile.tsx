@@ -20,7 +20,6 @@ import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import Camera from 'lucide-react-native/icons/camera';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import CircleAlert from 'lucide-react-native/icons/circle-alert';
-import ClipboardList from 'lucide-react-native/icons/clipboard-list';
 import Eye from 'lucide-react-native/icons/eye';
 import EyeOff from 'lucide-react-native/icons/eye-off';
 import GraduationCap from 'lucide-react-native/icons/graduation-cap';
@@ -86,11 +85,10 @@ type Me = {
 type Stats = {
   upcoming: number;
   completed: number;
-  checkins: number;
 };
 
 const ACTIVE = ['pending', 'assigned', 'confirmed'];
-const EMPTY_STATS: Stats = { upcoming: 0, completed: 0, checkins: 0 };
+const EMPTY_STATS: Stats = { upcoming: 0, completed: 0 };
 
 const ROLE_LABEL: Record<string, string> = {
   student: 'Student',
@@ -400,18 +398,12 @@ export default function Profile() {
       setHasActiveBooking(false);
       if (s?.id) {
         try {
-          const [apptRes, pssRes] = await Promise.all([
-            supabase
-              .from('appointments')
-              .select('status, scheduled_at')
-              .eq('student_id', s.id),
-            supabase
-              .from('pss10_assessments')
-              .select('id', { count: 'exact', head: true })
-              .eq('student_id', s.id),
-          ]);
+          const { data: apptRes } = await supabase
+            .from('appointments')
+            .select('status, scheduled_at')
+            .eq('student_id', s.id);
           const now = new Date().getTime();
-          const rows = (apptRes.data ?? []) as {
+          const rows = (apptRes ?? []) as {
             status: string;
             scheduled_at: string;
           }[];
@@ -422,7 +414,6 @@ export default function Profile() {
                 new Date(r.scheduled_at).getTime() >= now,
             ).length,
             completed: rows.filter((r) => r.status === 'completed').length,
-            checkins: pssRes.count ?? 0,
           };
           setHasActiveBooking(rows.some((r) => ACTIVE.includes(r.status)));
         } catch {
@@ -820,13 +811,6 @@ export default function Profile() {
                         accessibilityLabel={`${stats.completed} completed sessions`}
                         onPress={() => router.push('/(tabs)/sessions')}
                       />
-                      <View style={styles.statDivider} />
-                      <Stat
-                        value={stats.checkins}
-                        label="Check-ins"
-                        accessibilityLabel={`${stats.checkins} check-ins`}
-                        onPress={() => router.push('/check-in')}
-                      />
                     </View>
                   </View>
 
@@ -851,14 +835,6 @@ export default function Profile() {
                         onPress={() => router.push('/book')}
                       />
                     )}
-                    <ActionTile
-                      icon={<ClipboardList size={17} color={colors.blue} />}
-                      label="Check in"
-                      sub="Stress check"
-                      tint={colors.sky}
-                      iconColor={colors.blue}
-                      onPress={() => router.push('/check-in')}
-                    />
                     <ActionTile
                       icon={<MessageCircle size={17} color={colors.blue} />}
                       label="Messages"

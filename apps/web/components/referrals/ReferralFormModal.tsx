@@ -77,7 +77,7 @@ export function ReferralFormModal({
         const { data } = await createClient().rpc("get_referral_student", { p_referral_id: referralId });
         if (!alive) return;
         const row = (((data ?? []) as {
-          anonymous_alias: string | null;
+          full_name: string;
           student_no: string;
           program: string | null;
           year_level: string | null;
@@ -85,7 +85,7 @@ export function ReferralFormModal({
         setStudent(
           row
             ? {
-                alias: row.anonymous_alias ?? "Student",
+                alias: row.full_name || "Student",
                 studentNo: row.student_no,
                 program: row.program,
                 yearLevel: row.year_level,

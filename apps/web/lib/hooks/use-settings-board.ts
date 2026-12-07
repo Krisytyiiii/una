@@ -86,25 +86,42 @@ export async function fetchSettingsBoard(): Promise<SettingsBoardData> {
     .map((a) => ({ id: a.id, label: a.label, sortOrder: a.sort_order }))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
 
+  const isHead = p?.role === "guidance_head";
+  // Team load and the workspace overview are head-only. Counselors/faculty skip
+  // the office roster and the whole-appointments read entirely, so /settings
+  // only fetches the profile, feed, and (for the head) the load data.
+  type CounselorRow = { id: string; profile_id: string; specialization: string | null; is_available: boolean };
+  type ApptRow = { counselor_id: string | null; scheduled_at: string; status: string };
   const [
-    { data: counselorRows },
-    { data: appts },
-    { count: openRefCount },
+    counselorsRes,
+    apptsRes,
+    openRefsRes,
     { data: postsRows },
     { data: myActions },
     { data: myPosts },
     { data: myGlass },
   ] = await Promise.all([
-    supabase.from("counselors").select("id, profile_id, specialization, is_available").limit(50),
-    supabase.from("appointments").select("id, counselor_id, scheduled_at, status").limit(500),
-    supabase.from("referrals").select("id", { count: "exact", head: true }).in("status", ["pending", "assigned", "acknowledged", "in_progress", "confirmed", "escalated"]),
+    isHead
+      ? supabase.from("counselors").select("id, profile_id, specialization, is_available").limit(50)
+      : Promise.resolve({ data: [] as CounselorRow[] }),
+    isHead
+      ? supabase.from("appointments").select("counselor_id, scheduled_at, status").limit(500)
+      : Promise.resolve({ data: [] as ApptRow[] }),
+    isHead
+      ? supabase
+          .from("referrals")
+          .select("id", { count: "exact", head: true })
+          .in("status", ["pending", "assigned", "acknowledged", "in_progress", "confirmed", "escalated"])
+      : Promise.resolve({ count: 0 }),
     supabase.from("announcements").select("id, title, created_at, published_at, author_profile_id").order("created_at", { ascending: false }).limit(5),
     supabase.from("referral_actions").select("id, action, created_at").eq("actor_profile_id", user.id).order("created_at", { ascending: false }).limit(8),
     supabase.from("announcements").select("id, title, created_at").eq("author_profile_id", user.id).order("created_at", { ascending: false }).limit(5),
     supabase.from("break_glass_logs").select("id, accessed_at").eq("accessor_profile_id", user.id).order("accessed_at", { ascending: false }).limit(5),
   ]);
 
-  const crows = ((counselorRows ?? []) as { id: string; profile_id: string; specialization: string | null; is_available: boolean }[]);
+  const crows = ((counselorsRes.data ?? []) as CounselorRow[]);
+  const appts = ((apptsRes.data ?? []) as ApptRow[]);
+  const openRefCount = (openRefsRes as { count: number | null }).count ?? 0;
   const { data: cprofiles } = crows.length
     ? await supabase.from("profiles").select("id, full_name").in("id", crows.map((c) => c.profile_id))
     : { data: [] };

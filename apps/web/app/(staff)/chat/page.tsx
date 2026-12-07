@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Inbox, Lock, MessageCircle, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Check, Clock, Inbox, Lock, MessagesSquare, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -14,16 +14,19 @@ import {
   type ChatThread,
 } from "@/lib/hooks/use-chat-board";
 import {
+  closeThread,
   getThreadIdentity,
   getThreadWithMessages,
   markNotificationsRead,
   markStaffMessagesRead,
+  markThreadRead,
   openThread as openChatThread,
   sendMessage,
   sendStaffMessage,
   type SharedIdentity,
 } from "@dorsu/shared-services";
-import { Badge, Card } from "@/components/ui/primitives";
+import { chatTypingKey, sendChatTyping, subscribeChatTyping } from "@dorsu/supabase-client";
+import { Badge, Button, Card } from "@/components/ui/primitives";
 import { initials } from "@/lib/format";
 import { logEvent } from "@/lib/log-event";
 import { patchBoard } from "@/lib/patch-board";
@@ -33,6 +36,7 @@ import {
   type NotificationsBoardData,
 } from "@/lib/hooks/use-notifications-board";
 import { notifyStaff } from "@/lib/notify";
+import { useRealtime } from "@/components/shared/realtime-provider";
 import { ThreadList, avatarToneFor, type Convo } from "@/components/chat/ThreadList";
 import { MessageList } from "@/components/chat/MessageList";
 import { Composer } from "@/components/chat/Composer";
@@ -82,6 +86,7 @@ const EMPTY_PREVIEWS = new Map<string, Msg>();
  */
 export default function ChatPage() {
   const qc = useQueryClient();
+  const { onlineProfiles } = useRealtime();
   const { data: board, isLoading, isError } = useChatBoard();
   const role = board?.role ?? null;
   const me = board?.me ?? null;
@@ -99,9 +104,16 @@ export default function ChatPage() {
   const loading = isLoading && !board;
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeDm, setActiveDm] = useState<string | null>(null);
+  // Realtime handlers read the open DM through a ref so subscribing doesn't
+  // churn every time the user switches conversations.
+  const activeDmRef = useRef<string | null>(null);
+  activeDmRef.current = activeDm;
   const [messages, setMessages] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
+  const [peerTyping, setPeerTyping] = useState(false);
   const [sending, setSending] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
@@ -186,12 +198,38 @@ export default function ChatPage() {
           patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) => ({ ...prev, previews: new Map(prev.previews).set(activeId, row) }));
         }
       )
+      // The recipient's mark_thread_read RPC lands as an UPDATE. Patch the row
+      // in place so the sender's "Sent" flips to "Seen" without a refetch.
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "chat_messages", filter: `thread_id=eq.${activeId}` },
+        (p) => {
+          const row = p.new as Partial<Msg> & { id?: string };
+          if (!row?.id) return;
+          setMessages((m) =>
+            m.map((x) => (x.id === row.id ? { ...x, read_at: row.read_at ?? x.read_at } : x))
+          );
+        }
+      )
       .subscribe();
     return () => {
       alive = false;
       createClient().removeChannel(ch);
     };
   }, [activeId]);
+
+  // Opening (or receiving into) the visible thread marks the other party's
+  // messages read. Optimistic locally; the 00100 RPC is participant-guarded
+  // and its UPDATE fans out to the sender as "Seen".
+  useEffect(() => {
+    if (!activeId || !me) return;
+    if (!messages.some((m) => m.sender_profile_id !== me && !m.read_at)) return;
+    const seenAt = new Date().toISOString();
+    setMessages((m) =>
+      m.map((x) => (x.sender_profile_id !== me && !x.read_at ? { ...x, read_at: seenAt } : x))
+    );
+    void markThreadRead(createClient(), activeId).catch(() => undefined);
+  }, [activeId, me, messages]);
 
   // P10: older history on demand — prepends the next page without yanking
   // the viewport (scrollTop is preserved; auto-stick-to-bottom is off while
@@ -259,6 +297,34 @@ export default function ChatPage() {
           patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) =>
             prev.dms.some((x) => x.id === row.id) ? prev : { ...prev, dms: [row, ...prev.dms] }
           );
+          // The open DM is on screen, so an arriving message counts as read.
+          if (row.sender_profile_id === activeDmRef.current) {
+            void markStaffMessagesRead(createClient(), {
+              readerProfileId: me,
+              counterpartProfileId: row.sender_profile_id,
+            })
+              .then(() =>
+                patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) => ({
+                  ...prev,
+                  dms: prev.dms.map((d) => (d.id === row.id ? { ...d, is_read: true } : d)),
+                }))
+              )
+              .catch(() => undefined);
+          }
+        }
+      )
+      // Read receipt for my outgoing DM: the recipient flips is_read (00023
+      // policy), which arrives here because the row's sender is me.
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "staff_messages", filter: `sender_profile_id=eq.${me}` },
+        (p) => {
+          const row = p.new as { id?: string; is_read?: boolean };
+          if (!row?.id || !row.is_read) return;
+          patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) => ({
+            ...prev,
+            dms: prev.dms.map((d) => (d.id === row.id ? { ...d, is_read: true } : d)),
+          }));
         }
       )
       .subscribe();
@@ -375,9 +441,13 @@ export default function ChatPage() {
     }
 
     // Faculty + counselor compose is keyed by office profile id directly; the
-    // head compose picks a counselor row (prefixed) and resolves its profile.
+    // head compose picks a counselor row or a faculty profile (both prefixed).
     const target = isOffice ? msgCounselor.replace(/^counselor:/, "") : msgCounselor;
-    const peerProfile = isFaculty || isCounselor ? target : counselorProfiles.get(target);
+    const peerProfile = isFaculty || isCounselor
+      ? target
+      : msgCounselor.startsWith("faculty:")
+        ? msgCounselor.slice("faculty:".length)
+        : counselorProfiles.get(target);
     if (!peerProfile) {
       toast.error("Couldn't find that counselor.");
       return;
@@ -392,7 +462,7 @@ export default function ChatPage() {
       sender_profile_id: me,
       recipient_profile_id: peerProfile,
       body,
-      is_read: true,
+      is_read: false,
       created_at: new Date().toISOString(),
     };
     patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) =>
@@ -447,6 +517,9 @@ export default function ChatPage() {
       value: `counselor:${id}`,
       label: `${name} · Counselor`,
     })),
+    ...contacts
+      .filter((c) => c.role === "faculty")
+      .map((c) => ({ value: `faculty:${c.profileId}`, label: `${c.name} · Faculty` })),
   ];
 
   const dmGroups = useMemo(() => {
@@ -540,16 +613,95 @@ export default function ChatPage() {
   const active = threads.find((t) => t.id === activeId) ?? null;
   const activeAlias = active ? (aliases.get(active.student_id)?.alias ?? "Student") : "";
   const activeDisplayName = activeIdentity?.full_name ?? activeAlias;
-  const activeCounselor = active?.counselor_id
-    ? (counselorNames.get(active.counselor_id) ?? "Counselor")
-    : "Guidance Office";
   // The head is a participant on every student thread (00092) and may reply;
   // a counselor only on threads assigned to them.
   const iAmParticipant =
     !!active &&
     (role === "guidance_head" ||
       (role === "counselor" && active.counselor_id === ownCounselorId));
+  // Only the thread's assigned counselor can end it (00104). A null-counselor
+  // Guidance Office thread is answered by the head, so the head can close that.
+  const canCloseActive =
+    !!active &&
+    active.status === "open" &&
+    ((role === "counselor" && active.counselor_id === ownCounselorId) ||
+      (role === "guidance_head" && active.counselor_id === null));
+
+  const closeActiveThread = async () => {
+    if (!active || !canCloseActive || closing) return;
+    const threadId = active.id;
+    setClosing(true);
+    try {
+      const ok = await closeThread(createClient(), threadId);
+      if (!ok) {
+        toast.error("Couldn't close this conversation.");
+        return;
+      }
+      setConfirmClose(false);
+      patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) => ({
+        ...prev,
+        threads: prev.threads.map((t) =>
+          t.id === threadId ? { ...t, status: "closed" } : t
+        ),
+      }));
+      toast.success("Conversation closed.");
+    } catch {
+      toast.error("Couldn't close this conversation — please try again.");
+    } finally {
+      setClosing(false);
+    }
+  };
   const activeDmName = activeDm ? (staffNames.get(activeDm) ?? "Staff") : "";
+  // Presence peer: a thread is with the student, a DM is with the staff peer.
+  const activePeerProfileId = active
+    ? (aliases.get(active.student_id)?.profileId ?? null)
+    : activeDm;
+  const activePeerOnline = !!activePeerProfileId && onlineProfiles.has(activePeerProfileId);
+  const isOnline = (profileId: string | null | undefined) =>
+    !!profileId && onlineProfiles.has(profileId);
+
+  // Conversation key shared with the peer for ephemeral typing broadcasts.
+  const typingKey = activeId
+    ? chatTypingKey("thread", activeId)
+    : activeDm && me
+      ? chatTypingKey("dm", me, activeDm)
+      : null;
+
+  const typingHideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    setPeerTyping(false);
+    if (!me || !typingKey) return;
+    const unsub = subscribeChatTyping(createClient(), me, (e) => {
+      if (e.key !== typingKey || e.profileId === me) return;
+      if (typingHideRef.current) clearTimeout(typingHideRef.current);
+      setPeerTyping(e.typing);
+      if (e.typing) {
+        typingHideRef.current = setTimeout(() => setPeerTyping(false), 4_500);
+      }
+    });
+    return () => {
+      unsub();
+      if (typingHideRef.current) clearTimeout(typingHideRef.current);
+      typingHideRef.current = null;
+    };
+  }, [me, typingKey]);
+
+  // Throttle outgoing typing pings (at most one per 2s while the draft grows)
+  // and always clear the indicator when the box empties or a message sends.
+  const typingSentAtRef = useRef(0);
+  const changeDraft = (value: string) => {
+    setDraft(value);
+    if (!me || !typingKey) return;
+    const typing = value.trim().length > 0;
+    const now = Date.now();
+    if (typing && now - typingSentAtRef.current < 2_000) return;
+    typingSentAtRef.current = now;
+    sendChatTyping(createClient(), me, typingKey, typing);
+  };
+  const stopTyping = () => {
+    if (me && typingKey) sendChatTyping(createClient(), me, typingKey, false);
+    typingSentAtRef.current = 0;
+  };
 
   // Identity is per thread and per student choice: fetch it only for the open
   // thread that currently has share_identity on. The RPC also re-checks that
@@ -579,12 +731,6 @@ export default function ChatPage() {
     return !!studentProfile && last.sender_profile_id === studentProfile;
   };
 
-  const openThreadCount = threads.filter((t) => t.status === "open").length;
-  const threadCounts = {
-    all: threads.length,
-    open: openThreadCount,
-    closed: threads.length - openThreadCount,
-  };
   const awaitingCount = threads.filter(needsReply).length;
   const unreadDmCount = dmGroups.reduce((n, g) => n + g.unread, 0);
 
@@ -629,6 +775,7 @@ export default function ChatPage() {
       ...new Set(
         dms
           .flatMap((d) => [d.sender_profile_id, d.recipient_profile_id])
+          .concat(contacts.map((c) => c.profileId))
           .filter((id): id is string => !!id && id !== me)
       ),
     ],
@@ -639,6 +786,7 @@ export default function ChatPage() {
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!me || !activeId || !draft.trim() || sending) return;
+    stopTyping();
     // P14: optimistic send — the message renders + composer clears instantly.
     // The client UUID doubles as the idempotency key (service messageId):
     // a retry reuses it, and the realtime echo carries the same id, so the
@@ -652,6 +800,7 @@ export default function ChatPage() {
       thread_id: threadId,
       sender_profile_id: me,
       body,
+      read_at: null,
       created_at: new Date().toISOString(),
     };
     setMessages((m) => [...m, optimistic]);
@@ -690,6 +839,7 @@ export default function ChatPage() {
   const sendDm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!me || !activeDm || !draft.trim() || sending) return;
+    stopTyping();
     // P14: optimistic DM — temp row renders instantly, replaced by the
     // server row on success (realtime echo dedupes by id), removed on fail.
     const body = draft.trim();
@@ -700,7 +850,7 @@ export default function ChatPage() {
       sender_profile_id: me,
       recipient_profile_id: peer,
       body,
-      is_read: true,
+      is_read: false,
       created_at: new Date().toISOString(),
     };
     patchBoard<ChatBoardData>(qc, [...CHAT_BOARD_KEY], (prev) =>
@@ -779,23 +929,11 @@ export default function ChatPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-bold text-ink-soft ring-1 ring-ink/5">
-              <MessagesSquare className="h-3 w-3 text-primary-600" aria-hidden />
-              {convos.length} conversation{convos.length === 1 ? "" : "s"}
-            </span>
-            {isCounselor && (
-              <>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-100">
-                  <MessageCircle className="h-3 w-3" aria-hidden />
-                  {openThreadCount} open
-                </span>
-                {awaitingCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-inset ring-amber-100">
-                    <Clock className="h-3 w-3" aria-hidden />
-                    {awaitingCount} awaiting reply
-                  </span>
-                )}
-              </>
+            {isCounselor && awaitingCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-inset ring-amber-100">
+                <Clock className="h-3 w-3" aria-hidden />
+                {awaitingCount} awaiting reply
+              </span>
             )}
             {unreadDmCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[11px] font-bold text-primary-700 ring-1 ring-inset ring-primary-100">
@@ -829,7 +967,7 @@ export default function ChatPage() {
           openDm={openDm}
           needsReply={needsReply}
           onNewMessage={openMessenger}
-          threadCounts={threadCounts}
+          isOnline={isOnline}
         />
 
         {/* Conversation */}
@@ -880,20 +1018,36 @@ export default function ChatPage() {
                     {initials(activeDisplayName)}
                   </span>
                   <span
-                    aria-hidden
+                    role="img"
+                    aria-label={activePeerOnline ? "Active" : "Offline"}
+                    title={activePeerOnline ? "Active" : "Offline"}
                     className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${
-                      active.status === "open" ? "bg-emerald-500" : "bg-slate-400"
+                      activePeerOnline ? "bg-emerald-500" : "bg-slate-400"
                     }`}
                   />
                 </span>
                 <div className="min-w-0 flex-1 leading-tight">
                   <p className="truncate text-[15px] font-bold text-ink">{activeDisplayName}</p>
-                  <p className="truncate text-xs font-medium text-ink-muted">
-                    {activeIdentity
-                      ? `${activeAlias} · identity shared`
-                      : `${activeCounselor} · ${active.status === "open" ? "Open thread" : "Closed thread"}`}
+                  <p
+                    className={`truncate text-xs font-medium ${
+                      activePeerOnline ? "text-emerald-600" : "text-ink-muted"
+                    }`}
+                  >
+                    {activePeerOnline ? "Active" : "Offline"}
                   </p>
                 </div>
+                {canCloseActive ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClose(true)}
+                    disabled={closing}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-xs font-bold text-ink-soft ring-1 ring-ink/10 transition hover:text-ink disabled:opacity-50"
+                    aria-label="Close this conversation"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden />
+                    <span className="hidden sm:inline">{closing ? "Closing…" : "Close chat"}</span>
+                  </button>
+                ) : null}
                 <Badge tone={active.status === "open" ? "success" : "info"}>
                   {active.status === "open" ? "Open" : "Closed"}
                 </Badge>
@@ -924,6 +1078,7 @@ export default function ChatPage() {
                 emptyText="No messages yet — say hello first."
                 peerLabel={activeDisplayName}
                 peerTone={avatarToneFor(activeDisplayName)}
+                typing={peerTyping}
                 topSlot={
                   hasMoreHistory ? (
                     <button
@@ -938,10 +1093,10 @@ export default function ChatPage() {
                 }
               />
 
-              {iAmParticipant ? (
+              {iAmParticipant && active.status === "open" ? (
                 <Composer
                   draft={draft}
-                  onDraftChange={setDraft}
+                  onDraftChange={changeDraft}
                   sending={sending}
                   onSubmit={send}
                   placeholder="Reply…"
@@ -952,8 +1107,9 @@ export default function ChatPage() {
                 <p className="flex items-start gap-2 border-t border-ink/10 bg-cream px-4 py-3 text-[12.5px] leading-relaxed text-ink-muted">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden />
                   <span>
-                    This conversation is read-only for you — only the student, the assigned counselor, and
-                    the guidance head can reply.
+                    {active.status === "closed"
+                      ? "This conversation is closed. The student can start a new chat through the Talk to someone now queue or a new session assignment."
+                      : "This conversation is read-only for you — only the student, the assigned counselor, and the guidance head can reply."}
                   </span>
                 </p>
               )}
@@ -979,19 +1135,32 @@ export default function ChatPage() {
                     {initials(activeDmName)}
                   </span>
                   <span
-                    aria-hidden
-                    className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white"
+                    role="img"
+                    aria-label={activePeerOnline ? "Active" : "Offline"}
+                    title={activePeerOnline ? "Active" : "Offline"}
+                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${
+                      activePeerOnline ? "bg-emerald-500" : "bg-slate-400"
+                    }`}
                   />
                 </span>
                 <div className="min-w-0 flex-1 leading-tight">
                   <p className="truncate text-[15px] font-bold text-ink">{activeDmName}</p>
-                  <p className="truncate text-xs font-medium text-ink-muted">Direct message · staff only</p>
+                  <p
+                    className={`truncate text-xs font-medium ${
+                      activePeerOnline ? "text-emerald-600" : "text-ink-muted"
+                    }`}
+                  >
+                    {activePeerOnline ? "Active" : "Offline"}
+                  </p>
                 </div>
-                <Badge tone="info">Direct</Badge>
+                {activePeerOnline && <Badge tone="success">Active</Badge>}
               </div>
 
               <MessageList
-                messages={dmHistory}
+                messages={dmHistory.map((d) => ({
+                  ...d,
+                  read_at: d.is_read ? d.created_at : null,
+                }))}
                 me={me}
                 bottomRef={bottomRef}
                 showJump={showJump}
@@ -999,11 +1168,12 @@ export default function ChatPage() {
                 onJump={jumpToLatest}
                 peerLabel={activeDmName}
                 peerTone={avatarToneFor(activeDmName)}
+                typing={peerTyping}
               />
 
               <Composer
                 draft={draft}
-                onDraftChange={setDraft}
+                onDraftChange={changeDraft}
                 sending={sending}
                 onSubmit={sendDm}
                 placeholder="Write a message…"
@@ -1057,6 +1227,66 @@ export default function ChatPage() {
         }
         searchable={isOffice}
       />
+
+      {confirmClose && active ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="chat-close-title"
+          aria-describedby="chat-close-desc"
+        >
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-ink/40 backdrop-blur-[1px]"
+            onClick={() => (closing ? undefined : setConfirmClose(false))}
+          />
+          <div className="relative w-full max-w-sm rounded-xl bg-white p-6 shadow-card">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                <Check className="h-4 w-4" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <h2 id="chat-close-title" className="font-display text-lg font-bold text-ink">
+                  Close this conversation?
+                </h2>
+                <p id="chat-close-desc" className="mt-1 text-sm leading-relaxed text-ink-muted">
+                  The student will see it as closed and won&apos;t be able to reply here. They can
+                  start a new chat through the queue or a new session assignment.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmClose(false)}
+                disabled={closing}
+                aria-label="Close"
+                className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-faint transition hover:bg-cream hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 disabled:opacity-50"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={closing}
+                onClick={() => setConfirmClose(false)}
+                autoFocus
+              >
+                Keep open
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                loading={closing}
+                onClick={() => void closeActiveThread()}
+              >
+                Close chat
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

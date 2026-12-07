@@ -15,6 +15,8 @@ type Props = {
   unread?: boolean;
   closed?: boolean;
   busy?: boolean;
+  /** Shared Realtime presence — true when the peer currently has the app open. */
+  online?: boolean;
   onPress: () => void;
   accessibilityHint?: string;
 };
@@ -34,6 +36,7 @@ export function ConversationCard({
   unread = false,
   closed = false,
   busy = false,
+  online = false,
   onPress,
   accessibilityHint,
 }: Props) {
@@ -42,7 +45,7 @@ export function ConversationCard({
       onPress={onPress}
       scaleTo={0.985}
       accessibilityRole="button"
-      accessibilityLabel={`Conversation with ${name}${unread ? ', unread' : ''}`}
+      accessibilityLabel={`Conversation with ${name}, ${online ? 'active' : 'offline'}${unread ? ', unread' : ''}`}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: busy }}
       style={[styles.card, unread && styles.cardUnread]}
@@ -57,9 +60,25 @@ export function ConversationCard({
           <Text style={[styles.time, unread && styles.timeUnread]}>{time}</Text>
         </View>
 
-        <Text style={[styles.subtitle, unread && styles.subtitleUnread]} numberOfLines={1}>
-          {subtitle}
-        </Text>
+        <View style={styles.subtitleRow}>
+          <View
+            style={[styles.presenceDot, online ? styles.presenceDotOn : styles.presenceDotOff]}
+          />
+          <Text
+            style={[styles.presence, online && styles.presenceOn]}
+            numberOfLines={1}
+          >
+            {online ? 'Active' : 'Offline'}
+          </Text>
+          {subtitle ? (
+            <Text
+              style={[styles.subtitle, unread && styles.subtitleUnread]}
+              numberOfLines={1}
+            >
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
 
         <View style={styles.bottom}>
           <Text
@@ -119,12 +138,31 @@ const styles = StyleSheet.create({
   nameUnread: { color: colors.ink },
   time: { fontFamily: fontFamily.medium, fontSize: fontSize.xxs, color: colors.muted },
   timeUnread: { color: colors.blue, fontFamily: fontFamily.bold },
+  subtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   subtitle: {
+    flexShrink: 1,
     fontFamily: fontFamily.regular,
     fontSize: fontSize.xs,
     color: colors.muted,
   },
   subtitleUnread: { color: colors.blue, fontFamily: fontFamily.medium },
+  presenceDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  presenceDotOn: { backgroundColor: colors.success },
+  presenceDotOff: { backgroundColor: colors.border },
+  presence: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.xxs,
+    color: colors.muted,
+  },
+  presenceOn: { color: colors.success },
   bottom: {
     flexDirection: 'row',
     alignItems: 'center',

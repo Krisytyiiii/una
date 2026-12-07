@@ -19,6 +19,11 @@ export type CalendarSession = {
   meeting_url: string | null;
   /** Student opted to show their real identity for this session (00096). */
   share_identity: boolean;
+  /** Set when the session was minted from a faculty/personnel referral (00020). */
+  source_referral_id: string | null;
+  /** Sessional follow-up minted from the previous session's notes (00054). */
+  is_follow_up: boolean;
+  follow_up_of: string | null;
 };
 
 export type SessionsCalendarData = {
@@ -77,9 +82,9 @@ export async function fetchSessionsCalendar(): Promise<SessionsCalendarData> {
   let aliases = EMPTY_MAP;
   let studentProfiles = EMPTY_MAP;
   if (studentIds.length) {
-    const { data: students } = await supabase.rpc("get_student_aliases", { ids: studentIds.slice(0, 500) });
-    const studentRows = ((students ?? []) as { id: string; profile_id: string; anonymous_alias: string | null }[]);
-    aliases = new Map(studentRows.map((s) => [s.id, s.anonymous_alias ?? "Student"]));
+    const { data: students } = await supabase.rpc("get_student_identities", { ids: studentIds.slice(0, 500) });
+    const studentRows = ((students ?? []) as { id: string; profile_id: string; full_name: string }[]);
+    aliases = new Map(studentRows.map((s) => [s.id, s.full_name || "Student"]));
     studentProfiles = new Map(studentRows.map((s) => [s.id, s.profile_id]));
   }
 

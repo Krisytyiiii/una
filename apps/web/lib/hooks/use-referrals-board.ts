@@ -3,7 +3,7 @@
 import { keepPreviousData, useQuery, type QueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { patchBoard } from "@/lib/patch-board";
-import { listReferralPage, type ReferralCursor } from "@dorsu/shared-services";
+import { REFERRAL_LIST_COLS, listReferralPage, type ReferralCursor } from "@dorsu/shared-services";
 import { MAX_PAGE_SIZE } from "@/lib/pagination";
 
 export type ReferralsRow = {
@@ -167,13 +167,13 @@ export async function fetchReferralCard(id: string): Promise<{
   facultyName: string | null;
 }> {
   const supabase = createClient();
-  const { data, error } = await supabase.from("referrals").select("*").eq("id", id).single();
+  const { data, error } = await supabase.from("referrals").select(REFERRAL_LIST_COLS).eq("id", id).single();
   if (error || !data) throw new Error("Referral not found.");
   const row = data as ReferralsRow;
   let alias: string | null = null;
   if (row.student_id) {
-    const { data: s } = await supabase.rpc("get_student_aliases", { ids: [row.student_id] });
-    alias = ((s ?? []) as { anonymous_alias: string | null }[])[0]?.anonymous_alias ?? null;
+    const { data: s } = await supabase.rpc("get_student_identities", { ids: [row.student_id] });
+    alias = ((s ?? []) as { full_name: string }[])[0]?.full_name ?? null;
   }
   let facultyName: string | null = null;
   if (row.referring_faculty_id) {
@@ -332,7 +332,7 @@ export async function fetchReferralsBoard(scope: ReferralsScope): Promise<Referr
       ? supabase.from("profiles").select("id, full_name").in("id", actorIds.slice(0, 200))
       : emptyPage,
     studentIds.length
-      ? supabase.rpc("get_student_aliases", { ids: studentIds.slice(0, 300) })
+      ? supabase.rpc("get_student_identities", { ids: studentIds.slice(0, 300) })
       : emptyPage,
     studentIds.length
       ? supabase
@@ -360,8 +360,8 @@ export async function fetchReferralsBoard(scope: ReferralsScope): Promise<Referr
   let studentProfiles = EMPTY_MAP_STR;
   let readyStudents = EMPTY_READY;
   if (studentIds.length) {
-    const srows = (((studentRes.data ?? []) as { id: string; profile_id: string; anonymous_alias: string | null }[]));
-    aliases = new Map(srows.map((s) => [s.id, s.anonymous_alias ?? "Student"]));
+    const srows = (((studentRes.data ?? []) as { id: string; profile_id: string; full_name: string }[]));
+    aliases = new Map(srows.map((s) => [s.id, s.full_name || "Student"]));
     studentProfiles = new Map(srows.map((s) => [s.id, s.profile_id]));
     readyStudents = new Set(
       (((sessionRes.data ?? []) as { student_id: string }[])).map((a) => a.student_id)

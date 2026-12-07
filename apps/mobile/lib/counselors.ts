@@ -18,10 +18,14 @@ export type CounselorDirectory = {
   specialties: Record<string, string>;
   /** counselor_id -> profile role (00074/00092 RPC). */
   roles: Record<string, string>;
+  /** counselor_id -> profiles.id, for presence lookups. */
+  profiles: Record<string, string>;
   /** Every messageable contact: all active counselors + the guidance head. */
   contacts: ChatContact[];
   /** Guidance head display name (first active head), for the office thread. */
   headName: string | null;
+  /** profiles.id of the guidance head, for presence on the office thread. */
+  headProfileId: string | null;
 };
 
 /**
@@ -52,6 +56,7 @@ export async function loadCounselorDirectory(
   const contacts: ChatContact[] = [];
   const names: Record<string, string> = {};
   const roles: Record<string, string> = {};
+  const profiles: Record<string, string> = {};
 
   const rows = (directoryRes.data ?? []) as {
     counselor_id: string | null;
@@ -73,6 +78,7 @@ export async function loadCounselorDirectory(
       if (row.counselor_id) {
         names[row.counselor_id] = row.display_name;
         roles[row.counselor_id] = row.profile_role;
+        if (row.profile_id) profiles[row.counselor_id] = row.profile_id;
         if (row.specialization) specialties[row.counselor_id] = row.specialization;
       }
     }
@@ -102,7 +108,9 @@ export async function loadCounselorDirectory(
     names,
     specialties,
     roles,
+    profiles,
     contacts,
     headName: head?.name ?? null,
+    headProfileId: head?.profileId || null,
   };
 }

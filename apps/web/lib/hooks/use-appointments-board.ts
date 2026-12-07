@@ -30,22 +30,10 @@ export type BoardAppointment = {
   share_identity: boolean;
   /** Origin session the follow-up was documented from; null for regular bookings. */
   follow_up_of: string | null;
-  /** True when this session still needs a fresh pre-session PSS-10 (00068). */
-  pss10_required: boolean;  /** Counselor-recorded waiver timestamp; null when no waiver. */
-  pss10_waived_at: string | null;
-  /** Operational waiver reason (never clinical detail). */
-  pss10_waiver_reason: string | null;
+  /** Referral this session was minted from (00020) — faculty referral source. */
+  source_referral_id: string | null;
   /** Assessment that gated the original booking (appointments.pss10_id, 00008). */
   pss10_id?: string | null;
-  /** Latest linked check-in submission, derived from pss10_assessments. */
-  pss10_checkin_at?: string | null;
-  /** Score/band of that pre-session check-in — the assigned counselor's context. */
-  pss10_checkin_score?: number | null;
-  pss10_checkin_band?: string | null;
-  /** Score/band of the booking screening (the PSS-10 attached at request time). */
-  pss10_booking_at?: string | null;
-  pss10_booking_score?: number | null;
-  pss10_booking_band?: string | null;
   /** Request timestamp — the request trail (no longer the board sort key). */
   created_at: string;
   /** Last-write timestamp (00062 trigger) — activity trail, not the sort key. */
@@ -180,83 +168,17 @@ export async function fetchAppointmentCard(id: string): Promise<{ row: BoardAppo
   const supabase = createClient();
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, share_identity, created_at, updated_at, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason")
+    .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, source_referral_id, share_identity, created_at, updated_at, pss10_id")
     .eq("id", id)
     .single();
   if (error || !data) throw new Error("Session not found.");
-  const [row] = await attachLinkedCheckins(supabase, [data as BoardAppointment]);
+  const row = data as BoardAppointment;
   let alias: string | null = null;
   if (row.student_id) {
-    const { data: s } = await supabase.rpc("get_student_aliases", { ids: [row.student_id] });
-    alias = ((s ?? []) as { anonymous_alias: string | null }[])[0]?.anonymous_alias ?? null;
+    const { data: s } = await supabase.rpc("get_student_identities", { ids: [row.student_id] });
+    alias = ((s ?? []) as { full_name: string }[])[0]?.full_name ?? null;
   }
   return { row, alias };
-}
-
-/**
- * Attach the newest linked pre-session check-in per appointment, plus the
- * booking screening the request was created from (appointments.pss10_id).
- * The board needs score + band only — never item answers. Both reads are
- * scoped by the visible appointment ids (RLS scopes the rows themselves).
- *
- * Counselors see this for their own queue; the head sees it office-wide.
- */
-async function attachLinkedCheckins(
-  supabase: ReturnType<typeof createClient>,
-  rows: BoardAppointment[],
-): Promise<BoardAppointment[]> {
-  const ids = rows.map((r) => r.id).filter(Boolean);
-  if (!ids.length) return rows;
-  const bookingIds = [...new Set(rows.map((r) => r.pss10_id).filter((id): id is string => !!id))];
-
-  const [checkinRes, bookingRes] = await Promise.all([
-    supabase
-      .from("pss10_assessments")
-      .select("appointment_id, total_score, band, created_at")
-      .in("appointment_id", ids)
-      .order("created_at", { ascending: false }),
-    bookingIds.length
-      ? supabase
-          .from("pss10_assessments")
-          .select("id, total_score, band, created_at")
-          .in("id", bookingIds)
-      : Promise.resolve({ data: [] as { id: string; total_score: number; band: string; created_at: string }[] }),
-  ]);
-
-  const latest = new Map<string, { total_score: number; band: string; created_at: string }>();
-  for (const row of (checkinRes.data ?? []) as {
-    appointment_id: string | null;
-    total_score: number;
-    band: string;
-    created_at: string;
-  }[]) {
-    if (row.appointment_id && !latest.has(row.appointment_id)) {
-      latest.set(row.appointment_id, row);
-    }
-  }
-  const booking = new Map<string, { total_score: number; band: string; created_at: string }>();
-  for (const row of (bookingRes.data ?? []) as {
-    id: string;
-    total_score: number;
-    band: string;
-    created_at: string;
-  }[]) {
-    booking.set(row.id, row);
-  }
-
-  return rows.map((r) => {
-    const checkin = latest.get(r.id);
-    const gate = r.pss10_id ? booking.get(r.pss10_id) : undefined;
-    return {
-      ...r,
-      pss10_checkin_at: checkin?.created_at ?? null,
-      pss10_checkin_score: checkin?.total_score ?? null,
-      pss10_checkin_band: checkin?.band ?? null,
-      pss10_booking_at: gate?.created_at ?? null,
-      pss10_booking_score: gate?.total_score ?? null,
-      pss10_booking_band: gate?.band ?? null,
-    };
-  });
 }
 
 /** Fresh window — inside it, going back to /appointments renders zero-fetch. */
@@ -389,9 +311,6 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
   // beyond-the-end so a later request can't wrap back to page 1's cursor.
   chain[page] = pageCursor === undefined || !hasMore ? undefined : nextCursor;
   const appointments = ((rows ?? []) as BoardAppointment[]);
-  const appointmentsWithCheckins = appointments.length
-    ? await attachLinkedCheckins(supabase, appointments)
-    : appointments;
 
   // Stats + status counts: exact counts (RLS-scoped, one parallel batch).
   // Exact (not estimated) so the filter can hide a status only when it truly
@@ -442,9 +361,9 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
   let aliases = EMPTY_MAP;
   let studentProfiles = EMPTY_MAP;
   if (studentIds.length) {
-    const { data: students } = await supabase.rpc("get_student_aliases", { ids: studentIds.slice(0, 500) });
-    const studentRows = ((students ?? []) as { id: string; profile_id: string; anonymous_alias: string | null }[]);
-    aliases = new Map(studentRows.map((s) => [s.id, s.anonymous_alias ?? "Student"]));
+    const { data: students } = await supabase.rpc("get_student_identities", { ids: studentIds.slice(0, 500) });
+    const studentRows = ((students ?? []) as { id: string; profile_id: string; full_name: string }[]);
+    aliases = new Map(studentRows.map((s) => [s.id, s.full_name || "Student"]));
     studentProfiles = new Map(studentRows.map((s) => [s.id, s.profile_id]));
   }
 
@@ -517,7 +436,7 @@ export async function fetchAppointmentsBoard(scope: AppointmentsScope): Promise<
 
   return {
     ...base,
-    appointments: appointmentsWithCheckins,
+    appointments,
     aliases,
     studentProfiles,
     counselors,

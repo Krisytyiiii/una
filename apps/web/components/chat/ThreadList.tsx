@@ -55,7 +55,7 @@ export function ThreadList({
   openDm,
   needsReply,
   onNewMessage,
-  threadCounts,
+  isOnline,
 }: {
   convos: Convo[];
   loading: boolean;
@@ -79,13 +79,13 @@ export function ThreadList({
   openDm: (peer: string) => void;
   needsReply: (t: ChatThread) => boolean;
   onNewMessage: () => void;
-  /** Status counts for the segmented filter (threads only). */
-  threadCounts?: { all: number; open: number; closed: number };
+  /** Whether a peer profile is currently active (shared Realtime presence). */
+  isOnline: (profileId: string | null | undefined) => boolean;
 }) {
   const filters = [
-    { id: "all", label: "All", count: threadCounts?.all },
-    { id: "open", label: "Open", count: threadCounts?.open },
-    { id: "closed", label: "Closed", count: threadCounts?.closed },
+    { id: "all", label: "All" },
+    { id: "open", label: "Open" },
+    { id: "closed", label: "Closed" },
   ] as const;
 
   return (
@@ -98,12 +98,7 @@ export function ThreadList({
       )}
     >
       <div className="flex items-center justify-between gap-2 border-b border-ink/5 px-4 pb-3 pt-4">
-        <div className="flex items-center gap-2">
-          <h2 className="font-display text-base font-bold text-ink">Conversations</h2>
-          <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-bold text-primary-700 ring-1 ring-primary-100">
-            {convos.length}
-          </span>
-        </div>
+        <h2 className="font-display text-base font-bold text-ink">Conversations</h2>
         {(isOffice || isFaculty || isCounselor) && (
           <button
             type="button"
@@ -169,16 +164,6 @@ export function ThreadList({
                   )}
                 >
                   {f.label}
-                  {typeof f.count === "number" && (
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
-                        active ? "bg-primary-50 text-primary-700" : "bg-ink/10 text-ink-muted"
-                      )}
-                    >
-                      {f.count}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -207,6 +192,7 @@ export function ThreadList({
               const flag = needsReply(t);
               const selected = t.id === activeId;
               const open = t.status === "open";
+              const online = isOnline(aliases.get(t.student_id)?.profileId);
               return (
                 <li key={c.key}>
                   <button
@@ -241,6 +227,15 @@ export function ThreadList({
                           className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-amber-400 ring-2 ring-white"
                         />
                       )}
+                      <span
+                        role="img"
+                        aria-label={online ? "Active" : "Offline"}
+                        title={online ? "Active" : "Offline"}
+                        className={cn(
+                          "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white",
+                          online ? "bg-emerald-500" : "bg-slate-300"
+                        )}
+                      />
                     </span>
                     <span className="min-w-0 flex-1 leading-snug">
                       <span className="flex items-baseline justify-between gap-2">
@@ -276,6 +271,7 @@ export function ThreadList({
 
             const name = staffNames.get(c.peer) ?? "Staff";
             const selected = c.peer === activeDm;
+            const online = isOnline(c.peer);
             return (
               <li key={c.key}>
                 <button
@@ -293,14 +289,25 @@ export function ThreadList({
                       className="absolute bottom-2.5 left-0 top-2.5 w-0.5 rounded-full bg-primary-600"
                     />
                   )}
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br font-display text-sm font-bold text-white shadow-sm",
-                      toneFor(name)
-                    )}
-                  >
-                    {initials(name)}
+                  <span className="relative shrink-0">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br font-display text-sm font-bold text-white shadow-sm",
+                        toneFor(name)
+                      )}
+                    >
+                      {initials(name)}
+                    </span>
+                    <span
+                      role="img"
+                      aria-label={online ? "Active" : "Offline"}
+                      title={online ? "Active" : "Offline"}
+                      className={cn(
+                        "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white",
+                        online ? "bg-emerald-500" : "bg-slate-300"
+                      )}
+                    />
                   </span>
                   <span className="min-w-0 flex-1 leading-snug">
                     <span className="flex items-baseline justify-between gap-2">
@@ -310,9 +317,11 @@ export function ThreadList({
                       </span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-1.5">
-                      <span className="shrink-0 rounded-full bg-primary-50 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wide text-primary-700 ring-1 ring-primary-100">
-                        Direct
-                      </span>
+                      {online && (
+                        <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-px text-[9.5px] font-bold uppercase tracking-wide text-emerald-700 ring-1 ring-emerald-100">
+                          Active
+                        </span>
+                      )}
                       <span
                         className={cn(
                           "truncate text-[12.5px] text-ink-muted",

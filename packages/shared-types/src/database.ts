@@ -62,6 +62,48 @@ export type ReferralClassification = (typeof REFERRAL_CLASSIFICATIONS)[number];
 
 export type ChatThreadStatus = "open" | "closed";
 
+/** Server-side "talk to someone now" queue entry (00101). */
+export type ChatRequestStatus =
+  | "waiting"
+  | "assigned"
+  | "cancelled"
+  | "expired"
+  | "completed";
+
+export type ChatRequestRow = {
+  id: string;
+  student_id: string;
+  status: ChatRequestStatus;
+  requested_at: string;
+  assigned_at: string | null;
+  assigned_counselor_id: string | null;
+  thread_id: string | null;
+  expires_at: string;
+};
+
+/** Student rating of a closed chat conversation (00105). */
+export type ChatFeedbackRow = {
+  id: string;
+  thread_id: string;
+  student_id: string;
+  counselor_id: string | null;
+  rating: number; // 1..5
+  comment: string | null;
+  created_at: string;
+};
+
+/** Snapshot returned by `request_chat` / `current_chat_request` (00101). */
+export type ChatRequestSnapshot = {
+  id: string;
+  status: ChatRequestStatus;
+  /** 1-based FIFO position while waiting; 0 otherwise. */
+  position: number;
+  thread_id: string | null;
+  counselor_id: string | null;
+  requested_at: string;
+  expires_at: string;
+};
+
 export type NotificationType =
   | "appointment"
   | "referral"
@@ -113,6 +155,12 @@ export type CounselorRow = {
   employee_no: string | null;
   specialization: string | null;
   is_available: boolean;
+  /** Max concurrent "talk now" conversations (00101). Default 3. */
+  chat_capacity: number;
+  /** DB heartbeat used by the round-robin queue (00101); null = never seen. */
+  last_seen_at: string | null;
+  /** Fairness cursor: least-recently assigned wins (00101). */
+  last_assigned_at: string | null;
   created_at: string;
 };
 
@@ -171,11 +219,11 @@ export type AppointmentRow = {
    */
   share_identity: boolean;
   pss10_id: string | null;
-  /** Session needs a linked PSS-10 within 7 days before start (00068). */
+  /** Retired pre-session gate (00068); always false since 00107. */
   pss10_required: boolean;
-  /** Counselor explicitly waived the pre-session check-in (00068). */
+  /** Historical waiver timestamp — nothing writes it since 00107. */
   pss10_waived_at: string | null;
-  /** Operational waiver reason (10–500 chars, never clinical detail) (00068). */
+  /** Historical waiver reason (00068) — read-only. */
   pss10_waiver_reason: string | null;
   /** Draft appointments created from a referral link back here (00020). */
   source_referral_id: string | null;
@@ -291,6 +339,10 @@ export type ChatMessageRow = {
   thread_id: string;
   sender_profile_id: string;
   body: string;
+  /** Dictionary mirror of created_at (00020); write path uses created_at. */
+  sent_at?: string | null;
+  /** Peer read receipt (00100 mark_thread_read). Null = only Sent. */
+  read_at: string | null;
   created_at: string;
 };
 
@@ -469,6 +521,8 @@ export interface Database {
       feedback: { Row: FeedbackRow; Insert: Partial<FeedbackRow>; Update: Partial<FeedbackRow>; Relationships: [] };
       chat_threads: { Row: ChatThreadRow; Insert: Partial<ChatThreadRow>; Update: Partial<ChatThreadRow>; Relationships: [] };
       chat_messages: { Row: ChatMessageRow; Insert: Partial<ChatMessageRow>; Update: Partial<ChatMessageRow>; Relationships: [] };
+      chat_requests: { Row: ChatRequestRow; Insert: Partial<ChatRequestRow>; Update: Partial<ChatRequestRow>; Relationships: [] };
+      chat_feedback: { Row: ChatFeedbackRow; Insert: Partial<ChatFeedbackRow>; Update: Partial<ChatFeedbackRow>; Relationships: [] };
       staff_messages: { Row: StaffMessageRow; Insert: Partial<StaffMessageRow>; Update: Partial<StaffMessageRow>; Relationships: [] };
       workspace_settings: { Row: WorkspaceSettingsRow; Insert: Partial<WorkspaceSettingsRow>; Update: Partial<WorkspaceSettingsRow>; Relationships: [] };
       academic_options: { Row: AcademicOptionRow; Insert: Partial<AcademicOptionRow>; Update: Partial<AcademicOptionRow>; Relationships: [] };
@@ -582,6 +636,17 @@ export interface Database {
         Args: { ids: string[] };
         Returns: { id: string; anonymous_alias: string | null; profile_id: string }[];
       };
+      // Added by hand (00106) — real name for staff case surfaces (sessions,
+      // appointments, referrals), scoped to the caller's caseload.
+      get_student_identities: {
+        Args: { ids: string[] };
+        Returns: {
+          id: string;
+          full_name: string;
+          anonymous_alias: string | null;
+          profile_id: string;
+        }[];
+      };
       // Added by hand (00095) — called by the break-glass reveal route after a
       // successful reveal. Service-role only; returns the new alias (or null
       // when the student no longer exists).
@@ -639,6 +704,7 @@ export interface Database {
         Args: { p_student_no: string };
         Returns: {
           id: string;
+          full_name: string;
           anonymous_alias: string | null;
           student_no: string;
           program: string | null;
@@ -665,6 +731,7 @@ export interface Database {
         Args: { p_referral_id: string };
         Returns: {
           student_id: string;
+          full_name: string;
           student_no: string;
           anonymous_alias: string | null;
           program: string | null;

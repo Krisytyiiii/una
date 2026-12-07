@@ -23,7 +23,7 @@ import { CHART_PRIMARY, ratingColor } from "@/lib/report-palette";
 import { colors } from "@dorsu/ui-tokens";
 import { sentimentOf, ratingBarInsight } from "@/lib/sentiment";
 import { cn } from "@/lib/utils";
-import { FeedbackList, stars, type Feedback, type SentimentCounts } from "@/components/feedback/FeedbackList";
+import { FeedbackList, stars, type Feedback, type SentimentCounts, type SourceCounts } from "@/components/feedback/FeedbackList";
 import { FollowUpList } from "@/components/feedback/FollowUpList";
 import { WordCloud } from "@/components/feedback/WordCloud";
 
@@ -51,6 +51,7 @@ export default function FeedbackAdminPage() {
   // notification rows, not page views).
   useClearSectionBadge("/feedback", !loading && !!board);
   const [sentimentFilter, setSentimentFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
   const listRef = useRef<HTMLDivElement>(null);
@@ -128,6 +129,12 @@ export default function FeedbackAdminPage() {
     negative: analysis.neg,
   };
 
+  const sourceCounts: SourceCounts = {
+    all: rows.length,
+    session: rows.filter((f) => f.source === "session").length,
+    chat: rows.filter((f) => f.source === "chat").length,
+  };
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows
@@ -138,12 +145,16 @@ export default function FeedbackAdminPage() {
         return f.rating <= 2;
       })
       .filter((f) => {
+        if (sourceFilter === "all") return true;
+        return f.source === sourceFilter;
+      })
+      .filter((f) => {
         if (!q) return true;
         const alias = aliases.get(f.student_id) ?? "";
         const ctx = contexts.get(f.appointment_id);
         return `${alias} ${f.comment ?? ""} ${ctx?.concern ?? ""} ${ctx?.counselor ?? ""}`.toLowerCase().includes(q);
       });
-  }, [rows, sentimentFilter, query, aliases, contexts]);
+  }, [rows, sentimentFilter, sourceFilter, query, aliases, contexts]);
 
   const visible = filtered.slice(0, visibleLimit);
 
@@ -151,6 +162,10 @@ export default function FeedbackAdminPage() {
   // half-filtered tail.
   const applySentiment = (v: string) => {
     setSentimentFilter(v);
+    setVisibleLimit(PAGE_STEP);
+  };
+  const applySource = (v: string) => {
+    setSourceFilter(v);
     setVisibleLimit(PAGE_STEP);
   };
   const applyQuery = (v: string) => {
@@ -196,7 +211,7 @@ export default function FeedbackAdminPage() {
           pick: jumpToLowRatings,
         }
       : analysis.n === 0
-        ? { label: "No feedback yet — ratings arrive after completed sessions", cta: null as string | null, pick: null }
+        ? { label: "No feedback yet — ratings arrive after completed sessions and closed chats", cta: null as string | null, pick: null }
         : { label: "Every rating is 3★ or better — nothing to chase", cta: null as string | null, pick: null };
 
   if (!loading && role === "faculty") {
@@ -232,8 +247,8 @@ export default function FeedbackAdminPage() {
             </div>
             <p className="mt-1.5 max-w-[600px] text-[13px] leading-relaxed text-ink-muted">
               {isCounselor
-                ? "What your students think after your sessions — your ratings, trends, and who needs a follow-up."
-                : "What students think after sessions — ratings, trends, themes, and who needs a follow-up."}
+                ? "What your students think after your sessions and chats — your ratings, trends, and who needs a follow-up."
+                : "What students think after sessions and chats — ratings, trends, themes, and who needs a follow-up."}
             </p>
           </div>
 
@@ -479,6 +494,9 @@ export default function FeedbackAdminPage() {
           sentimentFilter={sentimentFilter}
           setSentimentFilter={applySentiment}
           counts={sentimentCounts}
+          sourceFilter={sourceFilter}
+          setSourceFilter={applySource}
+          sourceCounts={sourceCounts}
           aliases={aliases}
           contexts={contexts}
           isCounselor={isCounselor}

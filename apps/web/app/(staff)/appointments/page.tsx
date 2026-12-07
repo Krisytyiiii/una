@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import { assignAppointment, completeAppointment, isMeetUrl, PSS10_REQUIRED_CODE } from "@dorsu/shared-services";
+import { assignAppointment, isMeetUrl } from "@dorsu/shared-services";
 import {
   fetchAppointmentCard,
   patchAppointmentRow,
@@ -17,7 +17,6 @@ import { useMutationAction } from "@/lib/hooks/use-mutation-action";
 import { Card } from "@/components/ui/primitives";
 import { notifyStaff } from "@/lib/notify";
 import { ACTION_DEFS, formatScheduleRange, formatWhen } from "@/components/appointments/status";
-import { AppointmentPss10WaiverDialog } from "@/components/appointments/AppointmentPss10WaiverDialog";
 import type { ActionKind, Appt, CounselorOpt } from "@/components/appointments/status";
 import {
   composeLocal,
@@ -148,10 +147,6 @@ function AppointmentsPageInner() {
   const [confirming, setConfirming] = useState<{ appt: Appt; kind: ActionKind } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const confirmBusyRef = useRef(false);
-  const [waiverFor, setWaiverFor] = useState<Appt | null>(null);
-  const [waiverReason, setWaiverReason] = useState("");
-  const [waiverError, setWaiverError] = useState<string | null>(null);
-  const [waiverBusy, setWaiverBusy] = useState(false);
   const [detail, setDetail] = useState<Appt | null>(null);
   const [notesAppt, setNotesAppt] = useState<Appt | null>(null);
   const [sched, setSched] = useState<ScheduleSelection | null>(null);
@@ -422,16 +417,7 @@ function AppointmentsPageInner() {
     setConfirmBusy(true);
     try {
       const result = await act(appt.id, def.fn, def.fail, scheduledAt, meetingUrl, endsAt);
-      if (!result.ok) {
-        const code = (result.error as { code?: unknown } | undefined)?.code;
-        if (kind === "complete" && code === PSS10_REQUIRED_CODE) {
-          // Hand the counselor an explicit waiver path instead of a dead end.
-          setWaiverFor(appt);
-          setWaiverReason("");
-          setWaiverError(null);
-        }
-        return;
-      }
+      if (!result.ok) return;
       {
         const studentBody = (kind === "confirm" || kind === "reschedule") && meetingUrl ? `${def.doneBody(when)} Join here: ${meetingUrl}` : def.doneBody(when);
         void notifyStudent(appt, def.doneTitle, studentBody, `appt:${appt.id}:${KIND_PAST[kind]}`, KIND_TONE[kind]);
@@ -460,58 +446,6 @@ function AppointmentsPageInner() {
       setConfirming(null);
       setMeetingInput("");
       setMeetingError(null);
-    }
-  };
-
-  const closeWaiver = () => {
-    if (waiverBusy) return;
-    setWaiverFor(null);
-    setWaiverReason("");
-    setWaiverError(null);
-  };
-
-  const runWaiver = async () => {
-    if (!waiverFor || waiverBusy) return;
-    const reason = waiverReason.trim();
-    if (reason.length < 10) {
-      setWaiverError("Enter at least 10 characters describing the exception.");
-      return;
-    }
-    setWaiverError(null);
-    setWaiverBusy(true);
-    try {
-      const result = await runMutation(
-        waiverFor.id,
-        () => completeAppointment(createClient(), waiverFor.id, { waiverReason: reason }),
-        { label: "record the check-in waiver", friendly: /waiver|check-in|confirmed|not found/i }
-      );
-      if (!result.ok) {
-        setWaiverError(
-          result.error instanceof Error
-            ? result.error.message
-            : "Couldn't complete the session — please reload and try again."
-        );
-        return;
-      }
-      const def = ACTION_DEFS.complete;
-      const when = formatWhen(waiverFor.scheduled_at);
-      const updated = result.data as Partial<Appt> | null;
-      if (updated && typeof updated === "object" && (updated as { id?: unknown }).id === waiverFor.id) {
-        const { id: _drop, ...fields } = updated as Partial<Appt> & { id?: string };
-        patchRow(waiverFor.id, fields);
-      }
-      void notifyStudent(waiverFor, def.doneTitle, def.doneBody(when), `appt:${waiverFor.id}:${KIND_PAST.complete}`, KIND_TONE.complete);
-      void notifyHeadsAppt(waiverFor, "complete", "check-in waived");
-      toast.success("Session completed with a check-in waiver", {
-        description: "The reason is stored on the session and in the audit trail.",
-        position: "top-right",
-      });
-      setNotesAppt({ ...waiverFor, status: "completed" });
-      setWaiverFor(null);
-      setWaiverReason("");
-      scheduleReconcile();
-    } finally {
-      setWaiverBusy(false);
     }
   };
 
@@ -638,15 +572,6 @@ function AppointmentsPageInner() {
         slots={slots} busyWindows={busyWindows.filter((b) => b.id !== confirming?.appt.id)} sched={sched} onSchedChange={(v) => { setSched(v); setScheduleError(null); }} scheduleError={scheduleError}
         meetingInput={meetingInput} onMeetingChange={(v) => { setMeetingInput(v); setMeetingError(null); }} meetingError={meetingError}
         confirmBusy={confirmBusy} onClose={closeConfirming} onSubmit={runConfirming}
-      />
-      <AppointmentPss10WaiverDialog
-        appointment={waiverFor}
-        reason={waiverReason}
-        error={waiverError}
-        busy={waiverBusy}
-        onReasonChange={(v) => { setWaiverReason(v); setWaiverError(null); }}
-        onClose={closeWaiver}
-        onSubmit={runWaiver}
       />
       <AppointmentDetailModal
         detail={detail}

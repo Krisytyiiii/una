@@ -105,14 +105,14 @@ export async function fetchReportData(scope?: ReportScope): Promise<ReportBundle
     for (const c of counselors) counselorName.set(c.id, byProfile.get(c.profile_id) ?? "Counselor");
   }
 
-  // Student aliases (privacy-safe; chunked so large offices don't blow the URL limit)
+  // Student names for staff case surfaces (booking/session + referral).
   const studentIds = [...new Set([...appointments.map((a) => a.student_id), ...referrals.map((r) => r.student_id)].filter(Boolean))];
   const aliasByStudent = new Map<string, string>();
   for (let i = 0; i < studentIds.length; i += 200) {
     const chunk = studentIds.slice(i, i + 200);
     if (!chunk.length) break;
-    const { data } = await supabase.rpc("get_student_aliases", { ids: chunk });
-    for (const s of (data ?? []) as any[]) aliasByStudent.set(s.id, s.anonymous_alias ?? aliasOrMasked(null, s.id));
+    const { data } = await supabase.rpc("get_student_identities", { ids: chunk });
+    for (const s of (data ?? []) as any[]) aliasByStudent.set(s.id, s.full_name || aliasOrMasked(null, s.id));
   }
 
   const office = (officeRes.data as { value?: { name?: string; location?: string; contact?: string } } | null)?.value;

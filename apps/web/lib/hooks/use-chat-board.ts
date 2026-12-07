@@ -22,6 +22,8 @@ export type ChatMsg = {
   thread_id: string;
   sender_profile_id: string;
   body: string;
+  /** Peer read receipt (00100 mark_thread_read). Null = only Sent. */
+  read_at: string | null;
   created_at: string;
 };
 
@@ -171,7 +173,7 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
   if (threadIds.length) {
     const { data: recent } = await supabase
       .from("chat_messages")
-      .select("id, thread_id, sender_profile_id, body, created_at")
+      .select("id, thread_id, sender_profile_id, body, read_at, created_at")
       .in("thread_id", threadIds)
       .order("created_at", { ascending: false })
       .limit(400);
@@ -205,6 +207,18 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
     staffNames = new Map(
       ((staff ?? []) as { id: string; full_name: string | null }[]).map((p) => [p.id, p.full_name ?? "Staff"])
     );
+  }
+  // Counselors and the head message faculty (referral follow-ups); faculty
+  // message the office. Names come from the server route because faculty
+  // clients cannot read other profiles. Merge them into the DM name map so a
+  // referral deep link can open a first-time conversation.
+  const contacts = r === "counselor" || isHead ? await fetchContacts() : [];
+  if (contacts.length) {
+    const merged = new Map(staffNames);
+    for (const c of contacts) {
+      if (!merged.has(c.profileId)) merged.set(c.profileId, c.name);
+    }
+    staffNames = merged;
   }
 
   // Head outreach: the head may open a thread with any student (00092), not
@@ -240,9 +254,7 @@ export async function fetchChatBoard(): Promise<ChatBoardData> {
     previews,
     dms,
     staffNames,
-    // Counselors message faculty (follow-ups on referrals) — directory comes
-    // from the server route; heads compose from the counselor directory above.
-    contacts: r === "counselor" ? await fetchContacts() : [],
+    contacts,
     students: studentDirectory,
   };
 }

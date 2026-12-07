@@ -5,7 +5,7 @@ import { colors, fontFamily, fontSize, radius, spacing } from '@/theme';
 
 export type PssBand = 'low' | 'moderate' | 'high';
 
-/** Newest check-in linked to one appointment (booking gate or pre-session). */
+/** The single PSS-10 linked to an appointment at booking time. */
 export type CheckinSummary = {
   /** Submission time — shown as a short date. */
   at: string;

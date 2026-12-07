@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, ClipboardCheck, FileText, MapPin, Video, X } from "lucide-react";
+import { CalendarDays, FileText, MapPin, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import {
   clearAppointmentMeetingLink,
   getAppointmentIdentity,
   meetingRemoveAllowed,
-  preSessionPss10State,
+  SESSION_SOURCE_DESCRIPTION,
+  SESSION_SOURCE_LABEL,
+  sessionSource,
   type SharedIdentity,
 } from "@dorsu/shared-services";
 import { Badge, Button } from "@/components/ui/primitives";
@@ -77,30 +79,7 @@ export function AppointmentDetailModal({
   }, [detailId, onClose]);
 
   if (!detail) return null;
-  const checkin = preSessionPss10State({
-    required: detail.pss10_required,
-    waivedAt: detail.pss10_waived_at,
-    scheduledAt: detail.scheduled_at,
-    submittedAt: detail.pss10_checkin_at ?? null,
-  });
-  const awaitingConfirmation = detail.status === "pending" || detail.status === "assigned";
-  const checkinCopy =
-    checkin === "complete"
-      ? `Complete${detail.pss10_checkin_at ? ` on ${formatWhen(detail.pss10_checkin_at)}` : ""}`
-      : checkin === "waived"
-        ? "Waived by counselor"
-        : checkin === "expired"
-          ? "Expired. The student needs a fresh PSS-10"
-          : checkin === "missing"
-            ? awaitingConfirmation
-              // A pre-session check-in is only accepted on a confirmed
-              // session, so "no check-in yet" reads like a failure on a
-              // pending/assigned row. Say what actually unlocks it.
-              ? "Opens after the counselor confirms the session"
-              : "Not completed yet. The student can finish it in the app"
-            : checkin === "not_due"
-              ? "Opens 7 days before the session"
-              : null;
+  const source = sessionSource(detail);
 
   const handleRemoveLink = async () => {
     if (!canManageMeet || removing || !detail.meeting_url) return;
@@ -267,21 +246,8 @@ export function AppointmentDetailModal({
             )}
           </div>
 
-          {/* Pre-session check-in status — one line above the PSS-10 card. */}
-          {checkinCopy && (
-            <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-ink/10 bg-cream px-4 py-3">
-              <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-              <span className="min-w-0">
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                  Pre-session check-in
-                </span>
-                <span className="mt-0.5 block text-sm font-bold text-ink">{checkinCopy}</span>
-              </span>
-            </div>
-          )}
-
-          {/* PSS-10 context — booking screening and pre-session check-in,
-              switched with a pill filter. Shared with the sessions drawer. */}
+          {/* PSS-10 context — the single assessment taken at booking.
+              Shared with the sessions drawer. */}
           <Pss10ScreeningCard appointmentId={detail.id} />
 
           {/* Concern */}
@@ -290,11 +256,14 @@ export function AppointmentDetailModal({
             <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft">{detail.concern}</p>
           </div>
 
-          {detail.is_follow_up && (
+          {source !== "booking" && (
             <p className="mt-3 flex items-start gap-2 rounded-lg bg-accent-50 px-4 py-3 text-[13px] leading-relaxed text-accent-700 ring-1 ring-accent-100">
               <FileText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              Follow-up session — scheduled from a previous session&apos;s notes. It runs the normal
-              confirm → complete lifecycle like any other session.
+              <span>
+                <span className="font-bold">{SESSION_SOURCE_LABEL[source]}</span> —{" "}
+                {SESSION_SOURCE_DESCRIPTION[source]} It runs the normal confirm → complete
+                lifecycle like any other session.
+              </span>
             </p>
           )}
 

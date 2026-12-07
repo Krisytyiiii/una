@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock, MapPin, Video } from "lucide-react";
-import { getAppointmentIdentity, type SharedIdentity } from "@dorsu/shared-services";
+import { getAppointmentIdentity, SESSION_SOURCE_LABEL, sessionSource, type SharedIdentity } from "@dorsu/shared-services";
 import { createClient } from "@/lib/supabase/client";
 import type { CalendarSession } from "@/lib/hooks/use-sessions-calendar";
 import { formatLong, sessionPhase, statusLabel } from "@/lib/calendar";
@@ -38,6 +38,7 @@ export function SessionDetail({
   onNoShow: () => void;
 }) {
   const phase = sessionPhase(session.scheduled_at, session.ends_at, now);
+  const source = sessionSource(session);
   const [identity, setIdentity] = useState<SharedIdentity | null>(null);
 
   // Resolve real identity only when the student shared it for this booking
@@ -139,6 +140,9 @@ export function SessionDetail({
             }
           >
             {statusLabel(session.status)}
+          </Badge>
+          <Badge tone={source === "referral" ? "warning" : source === "follow_up" ? "info" : "muted"}>
+            {SESSION_SOURCE_LABEL[source]}
           </Badge>
         </div>
 

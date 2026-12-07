@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { formatLong } from "@/lib/calendar";
 import type { CalendarSession } from "@/lib/hooks/use-sessions-calendar";
+import { SESSION_SOURCE_LABEL, sessionSource } from "@dorsu/shared-services";
 
 function parts(ms: number) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -76,7 +77,7 @@ export function NextSessionTimer({
       <span className="relative min-w-0">
         <span className="block truncate font-display text-sm font-bold">{alias}</span>
         <span className="mt-0.5 block truncate text-[12px] text-white/80">
-          {formatLong(session.scheduled_at)}. {session.mode === "online" ? "Online" : "In person"}
+          {formatLong(session.scheduled_at)}. {session.mode === "online" ? "Online" : "In person"} · {SESSION_SOURCE_LABEL[sessionSource(session)]}
         </span>
       </span>
 
@@ -134,7 +135,7 @@ export function LiveSessionBanner({
       <span className="relative min-w-0">
         <span className="block truncate font-display text-sm font-bold">{alias}</span>
         <span className="mt-0.5 block truncate text-[12px] text-white/85">
-          Started {formatLong(session.scheduled_at)}. {session.mode === "online" ? "Online" : "In person"}
+          Started {formatLong(session.scheduled_at)}. {session.mode === "online" ? "Online" : "In person"} · {SESSION_SOURCE_LABEL[sessionSource(session)]}
         </span>
       </span>
 

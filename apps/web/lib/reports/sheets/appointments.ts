@@ -90,5 +90,5 @@ export function buildAppointmentsSheet(wb: any, bundle: ReportBundle, ctx: Sheet
   ws.getCell(r, 6).value = "—";
   ws.getCell(r, 7).value = "—";
   finalizeSheet(ws, 5, r, [7, 24, 16, 14, 48, 24, 18]);
-  addFooterNote(ws, r + 1, nCols, "Student column shows privacy-safe aliases only.  •  Filter by Status / Mode for meetings; print is set to landscape fit-to-page.");
+  addFooterNote(ws, r + 1, nCols, "Student column shows the student's name for staff caseloads.  •  Filter by Status / Mode for meetings; print is set to landscape fit-to-page.");
 }

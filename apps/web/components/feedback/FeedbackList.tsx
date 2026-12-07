@@ -22,11 +22,18 @@ export type Feedback = {
   rating: number;
   comment: string | null;
   created_at: string;
+  /** Session feedback (00010) or closed chat feedback (00105). */
+  source?: "session" | "chat";
+  thread_id?: string | null;
+  counselor_id?: string | null;
 };
 
 export type FeedbackContext = { concern: string; counselor: string; when: string };
 
 export type SentimentCounts = { all: number; positive: number; neutral: number; negative: number };
+
+/** Counts for the source filter — session feedback vs closed-chat feedback. */
+export type SourceCounts = { all: number; session: number; chat: number };
 
 export function stars(r: number) {
   return (
@@ -58,6 +65,9 @@ export function FeedbackList({
   sentimentFilter,
   setSentimentFilter,
   counts,
+  sourceFilter,
+  setSourceFilter,
+  sourceCounts,
   aliases,
   contexts,
   isCounselor,
@@ -76,6 +86,9 @@ export function FeedbackList({
   sentimentFilter: string;
   setSentimentFilter: (v: string) => void;
   counts: SentimentCounts;
+  sourceFilter: string;
+  setSourceFilter: (v: string) => void;
+  sourceCounts: SourceCounts;
   aliases: Map<string, string>;
   contexts: Map<string, FeedbackContext>;
   isCounselor: boolean;
@@ -90,7 +103,13 @@ export function FeedbackList({
     { value: "neutral", label: "Neutral 3★", count: counts.neutral },
     { value: "negative", label: "Negative 1–2★", count: counts.negative },
   ];
-  const filtersActive = sentimentFilter !== "all" || query.trim() !== "";
+  const sourceChips: { value: string; label: string; count: number }[] = [
+    { value: "all", label: "All sources", count: sourceCounts.all },
+    { value: "session", label: "Sessions", count: sourceCounts.session },
+    { value: "chat", label: "Chats", count: sourceCounts.chat },
+  ];
+  const filtersActive =
+    sentimentFilter !== "all" || sourceFilter !== "all" || query.trim() !== "";
 
   return (
     <Card className="overflow-hidden p-0">
@@ -140,12 +159,33 @@ export function FeedbackList({
               );
             })}
           </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-ink/10 bg-white p-1" role="group" aria-label="Filter by source">
+            {sourceChips.map((c) => {
+              const active = sourceFilter === c.value;
+              return (
+                <button
+                  key={c.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSourceFilter(c.value)}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400",
+                    active ? "bg-primary-600 text-white shadow-sm" : "text-ink-soft hover:bg-cream"
+                  )}
+                >
+                  {c.label}
+                  <span className={active ? "text-primary-100" : "text-ink-faint"}>{c.count}</span>
+                </button>
+              );
+            })}
+          </div>
           {filtersActive && (
             <button
               type="button"
               onClick={() => {
                 setQuery("");
                 setSentimentFilter("all");
+                setSourceFilter("all");
               }}
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-ink/15 bg-white px-2.5 text-[11.5px] font-bold text-ink-soft transition hover:border-red-300 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
             >
@@ -158,8 +198,12 @@ export function FeedbackList({
           {loading
             ? "Loading feedback…"
             : `Showing ${visible.length} of ${total} matching response${total === 1 ? "" : "s"}${
-                query.trim() ? " · search is case-insensitive" : ""
-              }`}
+                sourceFilter === "session"
+                  ? " · sessions only"
+                  : sourceFilter === "chat"
+                    ? " · chats only"
+                    : ""
+              }${query.trim() ? " · search is case-insensitive" : ""}`}
         </p>
       </div>
 
@@ -190,6 +234,11 @@ export function FeedbackList({
                     <Star className="h-2.5 w-2.5" aria-hidden />
                     {f.rating}/5
                   </span>
+                  {f.source === "chat" ? (
+                    <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-primary-700 ring-1 ring-blue-100">
+                      Chat
+                    </span>
+                  ) : null}
                   <span className="text-[11.5px] font-semibold text-ink">
                     {aliases.get(f.student_id) ?? "Student"}
                   </span>
@@ -226,7 +275,7 @@ export function FeedbackList({
           <p className="mt-1 max-w-[320px] text-[12.5px] leading-relaxed text-ink-muted">
             {rowsLength
               ? "Try clearing the search or picking another sentiment."
-              : "Ratings appear here after completed sessions — nothing to chase yet."}
+              : "Ratings appear here after completed sessions and closed chats — nothing to chase yet."}
           </p>
         </div>
       )}

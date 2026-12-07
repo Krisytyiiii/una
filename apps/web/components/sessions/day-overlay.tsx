@@ -20,6 +20,7 @@ import {
   statusLabel,
 } from "@/lib/calendar";
 import { cn } from "@/lib/utils";
+import { SESSION_SOURCE_LABEL, sessionSource } from "@dorsu/shared-services";
 import { FOCUS_RING } from "@/lib/hooks/use-focus-row";
 import { SessionDetail } from "./session-detail";
 
@@ -272,6 +273,7 @@ export function DayOverlay({
                               <MapPin className="h-3 w-3 shrink-0" aria-hidden />
                             )}
                             {s.mode === "online" ? "Online" : "In person"}
+                            {` · ${SESSION_SOURCE_LABEL[sessionSource(s)]}`}
                           </span>
                           {counselor && (
                             <span className="mt-0.5 block truncate text-[11px] font-medium text-ink-faint">

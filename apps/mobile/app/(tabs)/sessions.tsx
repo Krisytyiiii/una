@@ -11,9 +11,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import CircleCheckBig from 'lucide-react-native/icons/circle-check-big';
-import ClipboardList from 'lucide-react-native/icons/clipboard-list';
 import Plus from 'lucide-react-native/icons/plus';
-import { listStudentAppointments, preSessionPss10State, isWithinStudentRescheduleWindow, submitFeedback } from '@dorsu/shared-services';
+import { listStudentAppointments, isWithinStudentRescheduleWindow, submitFeedback } from '@dorsu/shared-services';
 import type { AppointmentRow } from '@dorsu/shared-types';
 import { getSupabase } from '@/lib/supabase/client';
 import { errorMessage } from '@/lib/errors';
@@ -52,14 +51,14 @@ export default function Sessions() {
   const [tab, setTab] = useState<Tab>('Upcoming');
   const [rows, setRows] = useState<AppointmentRow[] | null>(null);
   const [studentId, setStudentId] = useState<string | null>(null);
-  const [checkins, setCheckins] = useState(0);
-  const [checkinByAppt, setCheckinByAppt] = useState<Record<string, string>>({});
   // Newest scored check-in per appointment, from either link:
   //   appointments.pss10_id  (assessment taken at booking)
-  //   pss10_assessments.appointment_id (pre-session check-in, retakes allowed)
+  //   pss10_assessments.appointment_id (legacy pre-session rows, read-only)
   const [resultByAppt, setResultByAppt] = useState<Record<string, CheckinSummary>>({});
   const [rated, setRated] = useState<Record<string, number>>({});
+  const [ratedComments, setRatedComments] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<Record<string, number>>({});
+  const [draftComments, setDraftComments] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [fbBusyId, setFbBusyId] = useState<string | null>(null);
@@ -96,60 +95,28 @@ export default function Sessions() {
         return;
       }
       const sid = student.id;
-      const [appts, feedbackRes, pssRes, directory] = await Promise.all([
+      const [appts, feedbackRes, directory] = await Promise.all([
         listStudentAppointments(supabase, sid),
-        supabase.from('feedback').select('appointment_id, rating').eq('student_id', sid),
-        supabase
-          .from('pss10_assessments')
-          .select('id, appointment_id, created_at, total_score, band', { count: 'exact' })
-          .eq('student_id', sid)
-          .order('created_at', { ascending: false }),
+        supabase.from('feedback').select('appointment_id, rating, comment').eq('student_id', sid),
         // Best-effort: sessions must still render if the directory lookup fails.
         loadCounselorDirectory(supabase),
       ]);
       const feedbackMap: Record<string, number> = {};
-      for (const f of (feedbackRes.data ?? []) as { appointment_id: string; rating: number }[]) {
+      const commentMap: Record<string, string> = {};
+      for (const f of (feedbackRes.data ?? []) as {
+        appointment_id: string;
+        rating: number;
+        comment: string | null;
+      }[]) {
         feedbackMap[f.appointment_id] = f.rating;
+        if (f.comment) commentMap[f.appointment_id] = f.comment;
       }
-      // Newest linked check-in per appointment (retakes allowed since 00068).
-      // The query is ordered newest-first, so the first row wins.
-      const pssRows = (pssRes.data ?? []) as {
-        appointment_id: string | null;
-        created_at: string;
-        total_score: number | null;
-        band: string | null;
-      }[];
-      const checkinMap: Record<string, string> = {};
-      const resultMap: Record<string, CheckinSummary> = {};
-      for (const p of pssRows) {
-        if (!p.appointment_id) continue;
-        if (!checkinMap[p.appointment_id]) checkinMap[p.appointment_id] = p.created_at;
-        if (
-          !resultMap[p.appointment_id] &&
-          isPssBand(p.band) &&
-          typeof p.total_score === 'number'
-        ) {
-          resultMap[p.appointment_id] = {
-            at: p.created_at,
-            totalScore: p.total_score,
-            band: p.band,
-          };
-        }
-      }
-
       const appointmentRows = (appts ?? []) as StudentAppointment[];
-      // The assessment taken at booking hangs off appointments.pss10_id rather
-      // than appointment_id, so merge it in and keep whichever is newer.
+      // The single PSS-10 is linked at booking via appointments.pss10_id.
+      const resultMap: Record<string, CheckinSummary> = {};
       for (const a of appointmentRows) {
         const linked = Array.isArray(a.pss10) ? a.pss10[0] : a.pss10;
         if (!linked || !isPssBand(linked.band) || typeof linked.total_score !== 'number') {
-          continue;
-        }
-        const existing = resultMap[a.id];
-        if (
-          existing &&
-          new Date(existing.at).getTime() >= new Date(linked.created_at).getTime()
-        ) {
           continue;
         }
         resultMap[a.id] = {
@@ -162,8 +129,7 @@ export default function Sessions() {
       setStudentId(sid);
       setRows(appointmentRows);
       setRated(feedbackMap);
-      setCheckins(pssRes.count ?? 0);
-      setCheckinByAppt(checkinMap);
+      setRatedComments(commentMap);
       setResultByAppt(resultMap);
       setCounselorNames(directory.names);
       setCounselorSpecialties(directory.specialties);
@@ -188,7 +154,16 @@ export default function Sessions() {
     const isActive = (r: AppointmentRow) => ACTIVE.includes(r.status);
     const upcomingRows = all
       .filter((r) => isActive(r) && new Date(r.scheduled_at).getTime() >= now)
-      .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
+      .sort((a, b) => {
+        // Faculty referrals are a priority signal for the student — show them
+        // above ordinary bookings, then keep each group in time order.
+        const aReferral = a.source_referral_id ? 0 : 1;
+        const bReferral = b.source_referral_id ? 0 : 1;
+        return (
+          aReferral - bReferral ||
+          new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()
+        );
+      });
     const pastRows = all
       .filter(
         (r) =>
@@ -255,6 +230,7 @@ export default function Sessions() {
   const sendFeedback = async (row: AppointmentRow) => {
     const rating = draft[row.id];
     if (!studentId || !rating) return;
+    const comment = draftComments[row.id]?.trim() ?? '';
     setFbBusyId(row.id);
     setError('');
     try {
@@ -262,10 +238,14 @@ export default function Sessions() {
         appointmentId: row.id,
         studentId,
         rating,
+        comment: comment || null,
       });
       setRated((prev) => ({ ...prev, [row.id]: rating }));
+      if (comment) {
+        setRatedComments((prev) => ({ ...prev, [row.id]: comment }));
+      }
     } catch (e) {
-      setError(errorMessage(e, 'Could not send your rating.'));
+      setError(errorMessage(e, 'Could not send your feedback.'));
     } finally {
       setFbBusyId(null);
     }
@@ -298,6 +278,7 @@ export default function Sessions() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -369,21 +350,6 @@ export default function Sessions() {
                 <Text style={styles.summaryNum}>{loading ? '—' : completedCount}</Text>
                 <Text style={styles.summaryLabel}>Completed</Text>
               </Pressable>
-
-              <View style={styles.summaryDivider} />
-
-              <Pressable
-                onPress={() => router.push('/check-in')}
-                accessibilityRole="button"
-                accessibilityLabel={`${checkins} stress check-ins, start a new one`}
-                style={({ pressed }) => [styles.summaryItem, pressed && styles.summaryPressed]}
-              >
-                <View style={[styles.summaryIcon, styles.summaryIconChip]}>
-                  <ClipboardList size={15} color={colors.blue} />
-                </View>
-                <Text style={styles.summaryNum}>{loading ? '—' : checkins}</Text>
-                <Text style={styles.summaryLabel}>Check-ins</Text>
-              </Pressable>
             </View>
 
             <SessionTabs
@@ -439,12 +405,6 @@ export default function Sessions() {
                   const isActive =
                     ACTIVE.includes(a.status) &&
                     new Date(a.scheduled_at).getTime() >= nowMs;
-                  const checkinState = preSessionPss10State({
-                    required: a.pss10_required,
-                    waivedAt: a.pss10_waived_at,
-                    scheduledAt: a.scheduled_at,
-                    submittedAt: checkinByAppt[a.id] ?? null,
-                  });
                   const canReschedule =
                     a.status === 'pending' ||
                     a.status === 'assigned' ||
@@ -464,11 +424,11 @@ export default function Sessions() {
                             ? counselorSpecialties[a.counselor_id]
                             : undefined
                         }
-                        checkinState={checkinState}
-                        checkinAt={checkinByAppt[a.id]}
                         checkinResult={resultByAppt[a.id]}
                         rating={rated[a.id]}
+                        ratingComment={ratedComments[a.id]}
                         draftRating={draft[a.id]}
+                        draftComment={draftComments[a.id]}
                         ratingBusy={fbBusyId === a.id}
                         active={isActive}
                         canReschedule={canReschedule}
@@ -476,15 +436,12 @@ export default function Sessions() {
                         onOpen={() => setOpenId(a.id)}
                         onReschedule={() => requestReschedule(a)}
                         onCancel={() => requestCancel(a)}
-                        onCheckin={() =>
-                          router.push({
-                            pathname: '/check-in',
-                            params: { appointmentId: a.id },
-                          })
-                        }
                         onMessage={() => router.push('/chat')}
                         onDraftRating={(value) =>
                           setDraft((d) => ({ ...d, [a.id]: value }))
+                        }
+                        onDraftComment={(value) =>
+                          setDraftComments((d) => ({ ...d, [a.id]: value }))
                         }
                         onSubmitRating={() => void sendFeedback(a)}
                       />
@@ -512,7 +469,11 @@ export default function Sessions() {
         onCancelled={applyCancelled}
         onMessage={() => {
           setOpenId(null);
-          router.push('/chat');
+          if (selected?.counselor_id) {
+            router.push({ pathname: '/chat', params: { counselorId: selected.counselor_id } });
+          } else {
+            router.push('/chat');
+          }
         }}
       />
 

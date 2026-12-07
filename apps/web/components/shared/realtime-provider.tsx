@@ -14,12 +14,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeChatPresence } from "@dorsu/supabase-client";
 import { patchBoard } from "@/lib/patch-board";
 import { logEvent } from "@/lib/log-event";
 import { notificationDescription, notificationHref } from "@/lib/notification-detail";
 import { resolveNotificationLinks } from "@/lib/notification-links";
 import { useNotificationSound } from "@/components/shared/notification-sound";
-import { markNotificationRead, notificationCounts } from "@dorsu/shared-services";
+import { markNotificationRead, notificationCounts, chatCounselorHeartbeat } from "@dorsu/shared-services";
 import {
   NOTIFICATIONS_BOARD_KEY,
   NOTIFICATION_COUNTS_KEY,
@@ -74,6 +75,8 @@ type RealtimeContextValue = {
   /** Latest unread notifications — the bell's "Unread" tab. */
   latestUnread: BellItem[];
   connection: RealtimeConnection;
+  /** Profile ids currently connected to the shared chat presence channel. */
+  onlineProfiles: Set<string>;
   /** ISO timestamp of the last processed event (drives PR3 resync). */
   lastSeenAt: string | null;
   /** Re-read the unread snapshot after a bulk action (e.g. mark all read). */
@@ -92,6 +95,7 @@ const RealtimeContext = createContext<RealtimeContextValue>({
   latestNotices: [],
   latestUnread: [],
   connection: "connecting",
+  onlineProfiles: new Set(),
   lastSeenAt: null,
   refreshUnread: async () => {},
   markRead: async () => true,
@@ -229,6 +233,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const [latestNotices, setLatestNotices] = useState<BellItem[]>([]);
   const [latestUnread, setLatestUnread] = useState<BellItem[]>([]);
   const [connection, setConnection] = useState<RealtimeConnection>("connecting");
+  const [onlineProfiles, setOnlineProfiles] = useState<Set<string>>(new Set());
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
 
   const uidRef = useRef<string | null>(null);
@@ -443,6 +448,94 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       chatPeopleCount > 0 ? `Chekie Message (${chatPeopleCount})` : "Chekie";
   }, [chatPeopleCount]);
 
+  // Staff heartbeat for the round-robin chat queue (00101). Realtime presence
+  // is per-device and invisible to RPCs, so staff clients stamp
+  // `counselors.last_seen_at` every 30s; the DB trigger drains waiting
+  // students the moment a counselor becomes eligible. Non-counselors are a
+  // no-op (the RPC updates zero rows), so this stays mounted once per session.
+  useEffect(() => {
+    let alive = true;
+    const supabase = createClient();
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const beat = () => {
+      if (!alive) return;
+      void chatCounselorHeartbeat(supabase).catch(() => {});
+    };
+    const start = () => {
+      if (timer) return;
+      beat();
+      timer = setInterval(beat, 30_000);
+    };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!alive) return;
+      if (event === "SIGNED_OUT" || !session?.user) stop();
+      else start();
+    });
+    supabase.auth
+      .getUser()
+      .then(({ data: { user } }) => {
+        if (alive && user) start();
+      })
+      .catch(() => undefined);
+
+    return () => {
+      alive = false;
+      subscription.unsubscribe();
+      stop();
+    };
+  }, []);
+
+  // Chat presence — who currently has the app open, shared with the mobile
+  // student app through the same Realtime channel. Profile ids only (never
+  // names or message content); the roster is ephemeral and lives entirely in
+  // Realtime, not Postgres.
+  useEffect(() => {
+    let alive = true;
+    const supabase = createClient();
+    let unsubscribe: (() => void) | null = null;
+    let currentUid: string | null = null;
+
+    const start = (uid: string) => {
+      if (!alive || currentUid === uid) return;
+      currentUid = uid;
+      unsubscribe?.();
+      unsubscribe = subscribeChatPresence(supabase, uid, (online) => {
+        if (alive) setOnlineProfiles(online);
+      });
+    };
+
+    const stop = () => {
+      currentUid = null;
+      unsubscribe?.();
+      unsubscribe = null;
+      if (alive) setOnlineProfiles(new Set());
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!alive) return;
+      if (event === "SIGNED_OUT" || !session?.user) stop();
+      else start(session.user.id);
+    });
+    supabase.auth
+      .getUser()
+      .then(({ data: { user } }) => {
+        if (alive && user) start(user.id);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      alive = false;
+      subscription.unsubscribe();
+      unsubscribe?.();
+    };
+  }, []);
+
   useEffect(() => {
     let alive = true;
     const supabase = createClient();
@@ -504,8 +597,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           if (!row?.id) return;
           let alias: string | null = null;
           if (row.student_id) {
-            const { data: s } = await supabase.rpc("get_student_aliases", { ids: [row.student_id] });
-            alias = ((s ?? []) as { anonymous_alias: string | null }[])[0]?.anonymous_alias ?? null;
+            const { data: s } = await supabase.rpc("get_student_identities", { ids: [row.student_id] });
+            alias = ((s ?? []) as { full_name: string }[])[0]?.full_name ?? null;
           }
           upsertReferralRow(qc, row, alias);
           return;
@@ -515,7 +608,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           if (!apptId) return;
           const { data } = await supabase
             .from("appointments")
-            .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, share_identity, created_at, pss10_id, pss10_required, pss10_waived_at, pss10_waiver_reason")
+            .select("id, student_id, counselor_id, scheduled_at, ends_at, mode, status, concern, meeting_url, meeting_provider, meeting_event_id, meeting_created_at, is_follow_up, follow_up_of, source_referral_id, share_identity, created_at, pss10_id")
             .eq("id", apptId)
             .single();
           const row = data as BoardAppointment | null;
@@ -850,8 +943,30 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<RealtimeContextValue>(
-    () => ({ unreadCount, totalCount, linkCounts, latestNotices, latestUnread, connection, lastSeenAt, refreshUnread, markRead }),
-    [unreadCount, totalCount, linkCounts, latestNotices, latestUnread, connection, lastSeenAt, refreshUnread, markRead]
+    () => ({
+      unreadCount,
+      totalCount,
+      linkCounts,
+      latestNotices,
+      latestUnread,
+      connection,
+      onlineProfiles,
+      lastSeenAt,
+      refreshUnread,
+      markRead,
+    }),
+    [
+      unreadCount,
+      totalCount,
+      linkCounts,
+      latestNotices,
+      latestUnread,
+      connection,
+      onlineProfiles,
+      lastSeenAt,
+      refreshUnread,
+      markRead,
+    ]
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

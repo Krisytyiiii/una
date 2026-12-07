@@ -1,14 +1,14 @@
 import type { DbClient } from "../platform";
 import { isUniqueViolation } from "../platform";
-import { createThreadSchema, sendMessageSchema } from "@dorsu/shared-schemas";
+import { createThreadSchema, sendMessageSchema, chatFeedbackSchema } from "@dorsu/shared-schemas";
 
-/** A counselor the student may message, derived from a confirmed/completed session. */
+/** A counselor the student may message, derived from an assigned/confirmed/completed session. */
 export type MessageableCounselor = {
   counselorId: string;
   /** The session that unlocked the conversation (used for the card subtitle). */
   appointmentId: string;
   scheduledAt: string;
-  status: "confirmed" | "completed";
+  status: "assigned" | "confirmed" | "completed";
 };
 
 type AppointmentLike = {
@@ -18,8 +18,12 @@ type AppointmentLike = {
   scheduled_at: string;
 };
 
-/** Only a counselor who confirmed (or already held) a session can be messaged. */
-const MESSAGEABLE_STATUSES = new Set(["confirmed", "completed"]);
+/**
+ * Only a counselor the head assigned (or who confirmed a session, or already
+ * held one) can be messaged directly. Everyone else is reachable through the
+ * "Talk to someone now" queue (00101).
+ */
+const MESSAGEABLE_STATUSES = new Set(["assigned", "confirmed", "completed"]);
 
 function isUpcoming(iso: string, nowMs: number): boolean {
   const at = new Date(iso).getTime();
@@ -96,7 +100,7 @@ export async function getThreadWithMessages(
   // render. Cursor (`before`) pages older messages instead of loading all.
   let mq = db
     .from("chat_messages")
-    .select("id, thread_id, sender_profile_id, body, created_at")
+    .select("id, thread_id, sender_profile_id, body, read_at, created_at")
     .eq("thread_id", threadId)
     .order("created_at", { ascending: false })
     .limit(Math.min(opts?.limit ?? 50, 200));
@@ -112,8 +116,9 @@ export async function getThreadWithMessages(
  * (idempotency rules). Re-tapping the same contact in the student inbox must
  * reopen the existing conversation instead of minting a new one, and an
  * appointment always implies its counselor. Calling without a counselor or
- * appointment opens the student's Guidance Office thread (`counselor_id`
- * null), which the guidance head answers (00092).
+ * appointment opens the Guidance Office thread (`counselor_id` null) used by
+ * guidance-head outreach; students cannot create one (00103) and may only
+ * start a thread with an office-assigned counselor.
  */
 export async function openThread(
   db: DbClient,
@@ -178,6 +183,71 @@ export async function openThread(
       status: "open",
     })
     .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Stamp the other party's unread messages as read (00100 RPC). Participant
+ * guarded server-side — a forged thread id is rejected. The resulting UPDATE
+ * fans out through Realtime so the sender's "Sent" flips to "Seen" live.
+ */
+export async function markThreadRead(db: DbClient, threadId: string) {
+  const { error } = await db.rpc("mark_thread_read", { p_thread_id: threadId });
+  if (error) throw error;
+}
+
+/**
+ * Close a conversation once it is finished (00104). Only the thread's assigned
+ * counselor may do this; the RPC re-checks that server-side. Closing the
+ * thread completes its queue request and frees the counselor for the next
+ * waiting student.
+ */
+export async function closeThread(db: DbClient, threadId: string) {
+  const { data, error } = await db.rpc("close_chat_thread", { p_thread_id: threadId });
+  if (error) throw error;
+  return data === true;
+}
+
+/**
+ * Read the student's rating for a closed conversation (00105). Returns null
+ * until they submit one.
+ */
+export async function getChatFeedback(db: DbClient, threadId: string) {
+  const { data, error } = await db
+    .from("chat_feedback")
+    .select("id, thread_id, rating, comment, created_at")
+    .eq("thread_id", threadId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data ?? null) as {
+    id: string;
+    thread_id: string;
+    rating: number;
+    comment: string | null;
+    created_at: string;
+  } | null;
+}
+
+/**
+ * Submit a rating for a closed conversation (00105). The database derives the
+ * student and counselor from the thread and rejects ratings while it is open,
+ * so this is safe to call optimistically from the app.
+ */
+export async function submitChatFeedback(
+  db: DbClient,
+  input: { threadId: string; rating: number; comment?: string | null },
+) {
+  const parsed = chatFeedbackSchema.parse(input);
+  const { data, error } = await db
+    .from("chat_feedback")
+    .insert({
+      thread_id: parsed.threadId,
+      rating: parsed.rating,
+      comment: parsed.comment ?? null,
+    })
+    .select("id, thread_id, rating, comment, created_at")
     .single();
   if (error) throw error;
   return data;

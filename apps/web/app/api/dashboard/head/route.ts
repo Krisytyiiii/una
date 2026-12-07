@@ -553,11 +553,11 @@ export async function GET(request: Request) {
   ];
   let aliasById = new Map<string, string>();
   if (studentIds.length) {
-    const { data } = await supabase.rpc("get_student_aliases", { ids: studentIds });
+    const { data } = await supabase.rpc("get_student_identities", { ids: studentIds });
     aliasById = new Map(
-      ((data ?? []) as { id: string; anonymous_alias: string | null }[]).map((s) => [
+      ((data ?? []) as { id: string; full_name: string }[]).map((s) => [
         s.id,
-        s.anonymous_alias ?? "Student",
+        s.full_name || "Student",
       ])
     );
   }

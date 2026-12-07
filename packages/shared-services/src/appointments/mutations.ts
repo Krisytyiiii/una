@@ -5,9 +5,6 @@ import { isMeetUrl } from "./meeting";
 
 export { isMeetUrl } from "./meeting";
 import {
-  PreSessionPss10RequiredError,
-  getValidPreSessionPss10,
-  isWithinPreSessionSubmitWindow,
   isWithinStudentRescheduleWindow,
 } from "./pre-session-pss10";
 
@@ -35,39 +32,20 @@ import {
 /** Submit a PSS-10 (validates shape, scores, persists with band). */
 export async function submitPss10(
   db: DbClient,
-  input: { studentId: string; answers: number[]; appointmentId?: string },
+  input: { studentId: string; answers: number[] },
 ) {
   const parsed = pss10SubmitSchema.parse({
     answers: input.answers,
-    appointmentId: input.appointmentId,
   });
-  // Pre-session mode: the assessment is tied to one confirmed appointment and
-  // only accepted inside the 7-day (plus skew) window. Booking mode leaves the
-  // link null and keeps the existing 30-day gate in bookAppointment.
-  if (parsed.appointmentId) {
-    const { data: appointment, error: apptErr } = await db
-      .from("appointments")
-      .select("id, student_id, status, scheduled_at")
-      .eq("id", parsed.appointmentId)
-      .single();
-    if (apptErr || !appointment) throw apptErr ?? new Error("Session not found.");
-    const appt = appointment as { student_id: string | null; status: string; scheduled_at: string };
-    if (appt.student_id !== input.studentId) {
-      throw new Error("That session does not belong to this student.");
-    }
-    if (appt.status !== "confirmed") {
-      throw new Error("Pre-session check-ins are only available for confirmed sessions.");
-    }
-    if (!isWithinPreSessionSubmitWindow(new Date(), appt.scheduled_at)) {
-      throw new Error("Pre-session check-in is only accepted within 7 days before the session starts.");
-    }
-  }
+  // One PSS-10 per booking: the assessment is standalone (appointment_id
+  // stays null) and is linked when the appointment is created from it. There
+  // is no separate pre-session check-in anymore.
   const { totalScore, band } = calculatePss10(parsed.answers);
   const { data, error } = await db
     .from("pss10_assessments")
     .insert({
       student_id: input.studentId,
-      appointment_id: parsed.appointmentId ?? null,
+      appointment_id: null,
       answers: parsed.answers,
       total_score: totalScore,
       band,
@@ -607,75 +585,29 @@ export async function confirmAppointment(
 /**
  * Counselor marks a confirmed appointment complete (session done).
  *
- * A fresh pre-session PSS-10 is required unless the row opted out (legacy) or
- * the counselor records an explicit waiver. The waiver is stored on the
- * appointment and appended to `audit_logs`; PSS answers/scores are never
- * copied into the audit payload.
+ * The PSS-10 is completed once, before booking, and linked to the appointment;
+ * there is no separate pre-session check-in gate anymore.
  */
-export async function completeAppointment(
-  db: DbClient,
-  appointmentId: string,
-  options?: { waiverReason?: string | null },
-) {
+export async function completeAppointment(db: DbClient, appointmentId: string) {
   const { data: current, error: curErr } = await db
     .from("appointments")
-    .select("id, status, student_id, scheduled_at, pss10_required, pss10_waived_at")
+    .select("id, status")
     .eq("id", appointmentId)
     .single();
   if (curErr || !current) throw curErr ?? new Error("Session not found.");
-  const cur = current as {
-    id: string;
-    status: string;
-    student_id: string | null;
-    scheduled_at: string;
-    pss10_required: boolean | null;
-    pss10_waived_at: string | null;
-  };
+  const cur = current as { id: string; status: string };
   if (cur.status !== "confirmed") {
     throw new Error("Only confirmed sessions can be completed.");
   }
 
-  const patch: Record<string, unknown> = { status: "completed" };
-  let waivedReason: string | null = null;
-
-  if (cur.pss10_required !== false && !cur.pss10_waived_at) {
-    const valid = await getValidPreSessionPss10(db, cur);
-    if (!valid) {
-      const reason = (options?.waiverReason ?? "").trim();
-      if (!reason) throw new PreSessionPss10RequiredError();
-      if (reason.length < 10 || reason.length > 500) {
-        throw new Error("Waiver reason must be between 10 and 500 characters.");
-      }
-      patch.pss10_waived_at = new Date().toISOString();
-      patch.pss10_waiver_reason = reason;
-      waivedReason = reason;
-    }
-  }
-
   const { data, error } = await db
     .from("appointments")
-    .update(patch)
+    .update({ status: "completed" })
     .eq("id", appointmentId)
     .eq("status", "confirmed")
     .select()
     .single();
   if (error) throw error;
-
-  if (waivedReason) {
-    const { data: auth } = await db.auth.getUser();
-    const actorId = (auth as { user?: { id?: string } } | null)?.user?.id ?? null;
-    const { error: auditError } = await db.from("audit_logs").insert({
-      actor_profile_id: actorId,
-      action: "appointment.pss10_waived",
-      entity: "appointments",
-      entity_id: appointmentId,
-      metadata: { reason: waivedReason },
-    });
-    // The completion is already guarded + written; surface the audit failure
-    // rather than silently losing the exception trail.
-    if (auditError) throw auditError;
-  }
-
   return data;
 }
 

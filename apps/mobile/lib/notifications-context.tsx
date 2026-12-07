@@ -11,18 +11,21 @@ import {
 import { getSupabase } from '@/lib/supabase/client';
 import { notificationDestination } from '@/lib/notification-links';
 import {
+  addPushResponseListener,
+  clearLastPushResponse,
+  getLastPushResponse,
   installPushHandler,
   registerPushDevice,
   unregisterPushDevice,
 } from '@/lib/push-notifications';
+import type { NotificationResponse } from 'expo-notifications';
 import { router } from 'expo-router';
-import * as Notifications from 'expo-notifications';
 
 /**
  * A push tap carries `data.link` from the notification row (00086). Unknown
  * links fall back to the inbox instead of dropping the tap.
  */
-function openNotificationResponse(response: Notifications.NotificationResponse): void {
+function openNotificationResponse(response: NotificationResponse): void {
   const data = response.notification.request.content.data as
     | { link?: unknown }
     | undefined;
@@ -72,25 +75,26 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   // Push taps: route to the record named by the notification link, including a
   // cold start where the OS reopens the app with the response already set.
+  // The native module may be absent (Expo Go / stale dev client); in that case
+  // the listener is null and only the in-app notification bell runs.
   useEffect(() => {
     installPushHandler();
-    const subscription =
-      Notifications.addNotificationResponseReceivedListener(openNotificationResponse);
+    const subscription = addPushResponseListener(openNotificationResponse);
     let cancelled = false;
     // Give the root navigator a beat to mount before honouring a cold-start tap.
     const timer = setTimeout(() => {
-      void Notifications.getLastNotificationResponseAsync()
+      void getLastPushResponse()
         .then((response) => {
           if (cancelled || !response) return;
           openNotificationResponse(response);
-          Notifications.clearLastNotificationResponse();
+          clearLastPushResponse();
         })
         .catch(() => undefined);
     }, 800);
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      subscription.remove();
+      subscription?.remove();
     };
   }, []);
 

@@ -232,6 +232,7 @@ model Student {
   appointments     Appointment[]
   pss10Assessments Pss10Assessment[]
   chatThreads      ChatThread[]
+  chatRequests     ChatRequest[]
   feedbacks        Feedback[]
   referrals        Referral[]        @relation("ReferralStudent")
   breakGlassLogs   BreakGlassLog[]   @relation("BreakGlassStudent")
@@ -252,12 +253,17 @@ model Counselor {
   // Legacy (00003).
   employeeNo            String?  @unique @map("employee_no") @db.Text
   isAvailable           Boolean  @default(true) @map("is_available")
+  // 00101: round-robin chat queue (capacity + heartbeat + fairness cursor).
+  chatCapacity          Int      @default(3) @map("chat_capacity")
+  lastSeenAt            DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  lastAssignedAt        DateTime? @map("last_assigned_at") @db.Timestamptz(6)
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   availability      CounselorAvailability[]
   appointments      Appointment[]
   sessionNotes      SessionNote[]
   chatThreads       ChatThread[]
+  chatRequests      ChatRequest[]
   assignedReferrals Referral[]              @relation("ReferralAssignee")
 
   @@index([profileId])
@@ -373,9 +379,9 @@ model Appointment {
   // (`pss10_assessments.appointment_id` UNIQUE) — both kept and synced.
   pss10Id           String?           @map("pss10_id") @db.Uuid
   gatingPss10       Pss10Assessment?  @relation("AppointmentGatingPss10", fields: [pss10Id], references: [id], onDelete: SetNull)
-  // Pre-session check-in policy (00068). Legacy rows confirmed before the
-  // policy are grandfathered with required=false.
-  pss10Required     Boolean           @default(true) @map("pss10_required")
+  // Retired pre-session check-in policy (00068, retired by 00107). Columns are
+  // kept for historical rows only; nothing writes them anymore.
+  pss10Required     Boolean           @default(false) @map("pss10_required")
   pss10WaivedAt     DateTime?         @map("pss10_waived_at") @db.Timestamptz(6)
   pss10WaiverReason String?           @map("pss10_waiver_reason") @db.Text
   // Optional extension (dictionary §8 faculty-referral walkthrough):
@@ -413,8 +419,9 @@ model Appointment {
   @@map("appointments")
 }
 
-/// Dictionary §3 `pss10_assessments` — PSS-10 gate. 00068 allows retakes for
-/// one appointment; the latest linked row is the pre-session check-in.
+/// Dictionary §3 `pss10_assessments` — the single PSS-10 the student answers
+/// before booking. `appointments.pss10_id` points at it; the legacy
+/// `appointment_id` link is read-only history since 00107.
 model Pss10Assessment {
   id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   // Non-unique since 00068 (retakes); latest created_at wins.
@@ -533,6 +540,8 @@ model ChatThread {
 
   messages ChatMessage[]
 
+  chatRequests ChatRequest[]
+
   @@index([studentId])
   @@index([counselorId])
   @@index([status])
@@ -559,6 +568,25 @@ model ChatMessage {
   @@index([threadId])
   @@index([senderProfileId])
   @@map("chat_messages")
+}
+
+/// 00101: FIFO "talk to someone now" queue; assignment is server-side.
+model ChatRequest {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId          String        @map("student_id") @db.Uuid
+  student            Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  status             String        @default("waiting")
+  requestedAt        DateTime      @default(now()) @map("requested_at") @db.Timestamptz(6)
+  assignedAt         DateTime?     @map("assigned_at") @db.Timestamptz(6)
+  assignedCounselorId String?      @map("assigned_counselor_id") @db.Uuid
+  assignedCounselor  Counselor?    @relation(fields: [assignedCounselorId], references: [id], onDelete: SetNull)
+  threadId           String?       @map("thread_id") @db.Uuid
+  thread             ChatThread?   @relation(fields: [threadId], references: [id], onDelete: SetNull)
+  expiresAt          DateTime      @default(dbgenerated("now() + interval '15 minutes'")) @map("expires_at") @db.Timestamptz(6)
+
+  @@index([status, requestedAt])
+  @@index([studentId])
+  @@map("chat_requests")
 }
 
 /// Dictionary §4 `notifications` — platform-agnostic; see `device_tokens`.

@@ -16,7 +16,6 @@ import Bell from 'lucide-react-native/icons/bell';
 import Megaphone from 'lucide-react-native/icons/megaphone';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import MessageCircle from 'lucide-react-native/icons/message-circle';
-import ClipboardList from 'lucide-react-native/icons/clipboard-list';
 import Clock from 'lucide-react-native/icons/clock';
 import ArrowUpRight from 'lucide-react-native/icons/arrow-up-right';
 import Play from 'lucide-react-native/icons/play';
@@ -47,13 +46,12 @@ import { getSupabase } from '@/lib/supabase/client';
 import { loadCounselorDirectory } from '@/lib/counselors';
 import { isActiveBooking } from '@/lib/active-booking';
 import type { AppointmentRow } from '@dorsu/shared-types';
-import { listStudentAppointments } from '@dorsu/shared-services';
+import { listStudentAppointments, SESSION_SOURCE_LABEL, sessionSource } from '@dorsu/shared-services';
 import { useNotificationCount } from '@/lib/notifications-context';
 
 const quick = [
   { id: 'book', title: 'Book a session', sub: 'Face-to-face, phone, online', Icon: CalendarDays, href: '/book' },
   { id: 'talk', title: 'Talk to us', sub: 'Anonymous chat', Icon: MessageCircle, href: '/chat' },
-  { id: 'stress', title: 'Stress check', sub: '2-minute PSS check', Icon: ClipboardList, href: '/check-in' },
   { id: 'mine', title: 'My sessions', sub: 'Upcoming and past', Icon: Clock, href: '/(tabs)/sessions' },
 ] as const;
 
@@ -282,6 +280,8 @@ export default function Home() {
     next?.mode === 'online' ? `${modeLabel} · Video link` : `${modeLabel} · Guidance Office`;
   const canRescheduleNext =
     next !== null && (next.status === 'pending' || next.status === 'assigned');
+  const nextSource = next ? sessionSource(next) : 'booking';
+  const nextReferral = nextSource === 'referral';
   const progressPct = Math.max(0, Math.min(100, (seconds / 60) * 100));
 
   return (
@@ -359,6 +359,15 @@ export default function Home() {
                   assigned={next.counselor_id !== null}
                   name={next.counselor_id ? counselorNames[next.counselor_id] : undefined}
                 />
+                <View style={[styles.sourcePill, nextReferral && styles.sourcePillReferral]}>
+                  <Text
+                    style={[styles.sourceText, nextReferral && styles.sourceTextReferral]}
+                    numberOfLines={1}
+                  >
+                    {nextReferral ? 'PRIORITY · ' : ''}
+                    {SESSION_SOURCE_LABEL[nextSource]}
+                  </Text>
+                </View>
               </View>
 
               <View style={styles.nextBtns}>
@@ -512,7 +521,11 @@ export default function Home() {
         }
         onMessage={() => {
           setDetailsOpen(false);
-          router.push('/chat');
+          if (next?.counselor_id) {
+            router.push({ pathname: '/chat', params: { counselorId: next.counselor_id } });
+          } else {
+            router.push('/chat');
+          }
         }}
       />
 
@@ -723,6 +736,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     marginTop: spacing.xs,
+  },
+  sourcePill: {
+    borderRadius: radius + 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    backgroundColor: colors.blueDark,
+  },
+  sourcePillReferral: {
+    backgroundColor: colors.sun,
+  },
+  sourceText: {
+    fontFamily: fontFamily.bold,
+    fontSize: fontSize.xxs,
+    letterSpacing: 0.3,
+    color: colors.sky,
+  },
+  sourceTextReferral: {
+    color: colors.ink,
   },
   nextNote: {
     fontFamily: fontFamily.regular,

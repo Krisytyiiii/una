@@ -32,6 +32,7 @@ import type { BoardSlot } from "@/lib/hooks/use-appointments-board";
 import { toISODate, slotWindowsForDate } from "./SlotSchedulePicker";
 import { formatWhen, isUpcomingSession, statusBadgeClass, statusLabel, STATUSES } from "./status";
 import type { ActionKind, Appt, CounselorOpt } from "./status";
+import { SESSION_SOURCE_LABEL, sessionSource } from "@dorsu/shared-services";
 
 /**
  * Does a session timestamp fall inside one of the counselor's published
@@ -521,10 +522,10 @@ export function AppointmentsBoard({
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint" aria-hidden />
             <Input
-              placeholder="Search alias or concern…"
+              placeholder="Search student or concern…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search appointments by alias or concern"
+              aria-label="Search appointments by student name or concern"
               className="h-8 pl-8"
             />
           </div>
@@ -770,11 +771,17 @@ export function AppointmentsBoard({
                       <td className="whitespace-nowrap px-4 py-3">
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <span className={statusBadgeClass(a.status)}>{statusLabel(a.status)}</span>
-                          {a.is_follow_up && (
-                            <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                              Follow-up
-                            </span>
-                          )}
+                          <span
+                            className={
+                              sessionSource(a) === "referral"
+                                ? "inline-flex items-center rounded-full bg-accent-100 px-2.5 py-0.5 text-[11px] font-bold text-accent-800 ring-1 ring-inset ring-accent-200"
+                                : sessionSource(a) === "follow_up"
+                                  ? "inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
+                                  : "inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700"
+                            }
+                          >
+                            {SESSION_SOURCE_LABEL[sessionSource(a)]}
+                          </span>
                           {outsideAvailability && (
                             <span
                               className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-inset ring-amber-200"

@@ -10,6 +10,7 @@ import {
   Eraser,
   Flame,
   Loader2,
+  MessageSquare,
   Search,
   SearchX,
   UserCog,
@@ -35,10 +36,6 @@ import {
   type TriageKind,
 } from "./status";
 import { formatWhen, isSessionUpcoming, timeAgo } from "./format-helpers";
-import type { ReferralStats } from "./ReferralStats";
-
-/** Statuses with a meaningful count chip; terminal/legacy states stay selectable. */
-const COUNTED_STATUSES = ["pending", "assigned", "confirmed", "resolved"] as const;
 
 /** Compact labeled button — text first so nothing depends on icon recall. */
 function ActionButton({
@@ -266,7 +263,6 @@ export function ReferralsBoard({
   fetching = false,
   role,
   visible,
-  stats,
   totalApprox,
   page,
   size,
@@ -291,13 +287,14 @@ export function ReferralsBoard({
   onConfirming,
   onReschedule,
   onClearFilters,
+  referrerName,
+  onMessageReferrer,
 }: {
   loading: boolean;
   /** A page/filter fetch is in flight over cached rows — show row skeletons. */
   fetching?: boolean;
   role: string | null;
   visible: Referral[];
-  stats: ReferralStats;
   totalApprox: number;
   page: number;
   size: number;
@@ -335,6 +332,10 @@ export function ReferralsBoard({
   onConfirming: (ref: Referral, to: TriageKind) => void;
   onReschedule: (ref: Referral) => void;
   onClearFilters: () => void;
+  /** Display name of the faculty who filed the referral, when one exists. */
+  referrerName?: (r: Referral) => string;
+  /** Counselor/head opens a direct chat with the referring faculty. */
+  onMessageReferrer?: (r: Referral) => void;
 }) {
   const {
     statusFilter,
@@ -355,14 +356,6 @@ export function ReferralsBoard({
     query.trim() !== "" || statusFilter !== "all" || priorityFilter !== "all" || assigneeFilter !== "all";
   const range = pageRange(page, size, visible.length);
 
-  const statusCount = (s: string): number => {
-    if (s === "pending") return stats.pending;
-    if (s === "assigned") return stats.assigned;
-    if (s === "confirmed") return stats.confirmed;
-    if (s === "resolved") return stats.resolved;
-    return 0;
-  };
-
   return (
     <>
       {/* Filter bar — search, status chips, priority chips, counselor, reset. */}
@@ -373,10 +366,10 @@ export function ReferralsBoard({
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint" aria-hidden />
             <Input
-              placeholder="Search alias or reason…"
+              placeholder="Search student or reason…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search referrals by alias, reason, or classification"
+              aria-label="Search referrals by student name, reason, or classification"
               className="h-8 pl-8"
             />
           </div>
@@ -400,10 +393,8 @@ export function ReferralsBoard({
               }
             >
               All
-              <span className={statusFilter === "all" ? "text-primary-100" : "text-ink-faint"}>{stats.total}</span>
             </button>
             {STATUSES.map((s) => {
-              const count = COUNTED_STATUSES.includes(s as (typeof COUNTED_STATUSES)[number]) ? statusCount(s) : 0;
               const active = statusFilter === s;
               return (
                 <button
@@ -419,7 +410,6 @@ export function ReferralsBoard({
                   }
                 >
                   {statusLabel(s)}
-                  {count > 0 && <span className={active ? "text-primary-100" : "text-ink-faint"}>{count}</span>}
                 </button>
               );
             })}
@@ -488,7 +478,7 @@ export function ReferralsBoard({
           ) : (
             <>
               Showing {range.start}–{range.end} of ~{totalApprox} referrals
-              {searchActive ? " · search matches this page only" : ""} · aliases only · open a row for the full record.
+              {searchActive ? " · search matches this page only" : ""} · open a row for the full record.
             </>
           )}
         </p>
@@ -572,6 +562,28 @@ export function ReferralsBoard({
                         <span className="mt-0.5 line-clamp-1 max-w-[300px] text-[11.5px] text-ink-faint" title={r.reason}>
                           {classificationSummary(r.case_classification)} · {r.reason}
                         </span>
+                        {referrerName && r.referring_faculty_id ? (
+                          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-faint">
+                            <span className="line-clamp-1 max-w-[220px]">
+                              Referred by {referrerName(r)}
+                            </span>
+                            {onMessageReferrer ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onMessageReferrer(r);
+                                }}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                aria-label={`Message ${referrerName(r)} about the referral for ${alias}`}
+                                className="inline-flex h-5 items-center gap-1 rounded-full bg-blue-50 px-2 text-[10.5px] font-bold text-blue-700 ring-1 ring-inset ring-blue-100 transition-colors hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+                              >
+                                <MessageSquare className="h-3 w-3" aria-hidden />
+                                Message
+                              </button>
+                            ) : null}
+                          </span>
+                        ) : null}
                       </td>
                       <td
                         className="px-4 py-3"

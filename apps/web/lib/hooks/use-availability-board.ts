@@ -55,10 +55,30 @@ export async function fetchAvailabilityBoard(): Promise<AvailabilityBoardData> {
     return { role: r, ownId: oid, counselors: [], slots: [], appts: [] };
   }
 
+  // Counselors only ever render their own roster row, slots, and queue, so
+  // scope every read to their counselor id. Only the head needs the office
+  // roster and everyone's windows/bookings.
+  const personal = r === "counselor";
+  if (personal && !oid) {
+    return { role: r, ownId: null, counselors: [], slots: [], appts: [] };
+  }
+  const counselorQ = supabase
+    .from("counselors")
+    .select("id, profile_id, specialization, is_available")
+    .limit(personal ? 1 : 100);
+  const slotQ = supabase
+    .from("counselor_availability")
+    .select("id, counselor_id, weekday, start_time, end_time, is_recurring")
+    .order("weekday")
+    .limit(personal ? 200 : 500);
+  const apptQ = supabase
+    .from("appointments")
+    .select("counselor_id, scheduled_at, status")
+    .limit(personal ? 300 : 500);
   const [{ data: counselorRows }, { data: slotRows }, { data: apptRows }] = await Promise.all([
-    supabase.from("counselors").select("id, profile_id, specialization, is_available").limit(100),
-    supabase.from("counselor_availability").select("*").order("weekday").limit(500),
-    supabase.from("appointments").select("counselor_id, scheduled_at, status").limit(500),
+    personal ? counselorQ.eq("id", oid as string) : counselorQ,
+    personal ? slotQ.eq("counselor_id", oid as string) : slotQ,
+    personal ? apptQ.eq("counselor_id", oid as string) : apptQ,
   ]);
   const list = ((counselorRows ?? []) as {
     id: string;

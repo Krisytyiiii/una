@@ -2,6 +2,7 @@
 
 import type { CalendarSession } from "@/lib/hooks/use-sessions-calendar";
 import { STATUS_PILL, formatTime, isSessionLive, statusLabel } from "@/lib/calendar";
+import { SESSION_SOURCE_LABEL, sessionSource } from "@dorsu/shared-services";
 import { cn } from "@/lib/utils";
 
 /** Day schedule list — the selected day's sessions as selectable rows. */
@@ -54,7 +55,8 @@ export function DaySchedule({
                 </span>
                 <span className="block truncate text-xs text-ink-muted">
                   {s.mode === "online" ? "Online" : "In person"}
-                  {role === "guidance_head" && s.counselor_id ? ` (${counselorNames.get(s.counselor_id) ?? "Counselor"})` : ""}
+                  {` · ${SESSION_SOURCE_LABEL[sessionSource(s)]}`}
+                  {role === "guidance_head" && s.counselor_id ? ` · ${counselorNames.get(s.counselor_id) ?? "Counselor"}` : ""}
                 </span>
               </span>
               <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold", STATUS_PILL[s.status] ?? "bg-ink/10 text-ink-muted")}>

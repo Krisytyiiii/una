@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { cancelAppointment, isWithinStudentRescheduleWindow } from '@dorsu/shared-services';
+import {
+  cancelAppointment,
+  isWithinStudentRescheduleWindow,
+  SESSION_SOURCE_LABEL,
+  sessionSource,
+} from '@dorsu/shared-services';
 import type { AppointmentRow } from '@dorsu/shared-types';
 import X from 'lucide-react-native/icons/x';
 import Check from 'lucide-react-native/icons/check';
@@ -245,6 +250,8 @@ export function SessionDetailsModal({
       new Date(shownAppointment.created_at).getTime() + 1000;
 
   const nowMs = new Date().getTime();
+  const source = shownAppointment ? sessionSource(shownAppointment) : 'booking';
+  const referral = source === 'referral';
   const active =
     shownAppointment !== null &&
     ACTIVE.includes(shownAppointment.status) &&
@@ -262,6 +269,8 @@ export function SessionDetailsModal({
     ? TERMINAL_COPY[shownAppointment!.status]
     : undefined;
   const confirmed = shownAppointment?.status === 'confirmed';
+  // Head-assigned sessions can chat before the counselor confirms (00103).
+  const messageable = confirmed || shownAppointment?.status === 'assigned';
   const meetUrl = shownAppointment?.meeting_url?.trim() ?? '';
   const hasMeet = meetUrl !== '' && isHttpUrl(meetUrl);
 
@@ -321,6 +330,15 @@ export function SessionDetailsModal({
                 )}
                 <Text style={styles.modeText} numberOfLines={1}>
                   {shownAppointment.mode === 'online' ? 'Online' : 'In person'}
+                </Text>
+              </View>
+              <View style={[styles.modePill, referral ? styles.sourcePillReferral : null]}>
+                <Text
+                  style={[styles.modeText, referral ? styles.sourceTextReferral : null]}
+                  numberOfLines={1}
+                >
+                  {referral ? 'PRIORITY · ' : ''}
+                  {SESSION_SOURCE_LABEL[source]}
                 </Text>
               </View>
               {update !== null && wasUpdated ? (
@@ -416,7 +434,7 @@ export function SessionDetailsModal({
                       : 'The guidance head assigns one after your request'}
                   </Text>
                 </View>
-                {onMessage && active && confirmed ? (
+                {onMessage && active && messageable ? (
                   <Pressable
                     onPress={onMessage}
                     hitSlop={6}
@@ -637,6 +655,12 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: fontSize.xxs,
     color: colors.blue,
+  },
+  sourcePillReferral: {
+    backgroundColor: colors.sun,
+  },
+  sourceTextReferral: {
+    color: colors.ink,
   },
   updateBadge: {
     flexDirection: 'row',

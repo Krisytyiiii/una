@@ -8,6 +8,8 @@ type MsgLike = {
   id: string;
   sender_profile_id: string;
   body: string;
+  /** Peer read receipt — null/undefined means the message is only Sent. */
+  read_at?: string | null;
   created_at: string;
 };
 
@@ -27,6 +29,7 @@ export function MessageList({
   topSlot,
   peerLabel,
   peerTone = "from-slate-400 to-slate-600",
+  typing = false,
 }: {
   messages: MsgLike[];
   me: string | null;
@@ -41,6 +44,8 @@ export function MessageList({
   peerLabel?: string;
   /** Tailwind gradient classes for the incoming avatar. */
   peerTone?: string;
+  /** Show the animated "typing" cloud bubble at the live end of the thread. */
+  typing?: boolean;
 }) {
   let lastDay = "";
 
@@ -120,6 +125,12 @@ export function MessageList({
                         hour: "numeric",
                         minute: "2-digit",
                       })}
+                      {mine ? ` · ${m.read_at ? "Seen" : "Sent"}` : ""}
+                    </p>
+                  )}
+                  {!lastOfGroup && mine && (
+                    <p className="mt-1 text-right text-[9.5px] font-medium text-white/65">
+                      {m.read_at ? "Seen" : "Sent"}
                     </p>
                   )}
                 </div>
@@ -127,6 +138,31 @@ export function MessageList({
             </div>
           );
         })}
+
+        {typing && (
+          <div className="mt-3 flex items-end gap-2" role="status" aria-label={`${peerLabel ?? "They"} is typing`}>
+            <span
+              aria-hidden
+              className={cn(
+                "mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-[10px] font-bold text-white shadow-sm",
+                peerTone
+              )}
+            >
+              {initials(peerLabel ?? "S")}
+            </span>
+            <span className="rounded-2xl rounded-bl-md bg-white px-4 py-3 shadow-sm ring-1 ring-ink/10">
+              <span className="flex items-center gap-1">
+                {[0, 150, 300].map((delay) => (
+                  <span
+                    key={delay}
+                    className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-faint"
+                    style={{ animationDelay: `${delay}ms` }}
+                  />
+                ))}
+              </span>
+            </span>
+          </div>
+        )}
 
         {emptyText && !messages.length && (
           <div className="flex flex-col items-center py-12 text-center">

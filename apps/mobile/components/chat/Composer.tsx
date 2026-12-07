@@ -13,6 +13,8 @@ type Props = {
   onSend: () => void;
   sending: boolean;
   disabled?: boolean;
+  /** The floating dock is hidden while typing, so drop its clearance. */
+  keyboardOpen?: boolean;
 };
 
 /**
@@ -20,11 +22,18 @@ type Props = {
  * send button stays anchored to the bottom edge, so long messages never push
  * the action out of reach. Sits above the floating tab dock.
  */
-export function Composer({ value, onChangeText, onSend, sending, disabled }: Props) {
+export function Composer({
+  value,
+  onChangeText,
+  onSend,
+  sending,
+  disabled,
+  keyboardOpen = false,
+}: Props) {
   const canSend = !sending && !disabled && value.trim() !== '';
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, keyboardOpen && styles.wrapKeyboard]}>
       <View style={[styles.shell, !canSend && styles.shellIdle]}>
         <TextInput
           value={value}
@@ -69,6 +78,9 @@ const styles = StyleSheet.create({
     marginBottom: TAB_BAR_BASE + spacing.xs,
     gap: 2,
   },
+  // Keyboard is up: the dock is hidden, so let the composer sit on the
+  // keyboard edge instead of floating a dock-height above it.
+  wrapKeyboard: { marginBottom: 0 },
   shell: {
     flexDirection: 'row',
     alignItems: 'flex-end',

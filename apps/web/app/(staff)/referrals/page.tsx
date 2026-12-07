@@ -451,6 +451,17 @@ function ReferralsPageInner() {
     return "Guidance office";
   };
 
+  // Counselor/head follow-up with the faculty who filed the referral. Reuses
+  // the staff-DM flow in /chat (one row per profile id, faculty included).
+  const messageReferrer = (r: Referral) => {
+    const profileId = r.referring_faculty_id ? facultyProfiles.get(r.referring_faculty_id) : null;
+    if (!profileId) {
+      toast.error("This referral's faculty account isn't linked yet.");
+      return;
+    }
+    router.push(`/chat?dm=${encodeURIComponent(profileId)}`);
+  };
+
   const shortReason = (r: string) => (r.length > 140 ? `${r.slice(0, 140)}…` : r);
 
   const canResolve = (ref: Referral) =>
@@ -845,7 +856,6 @@ function ReferralsPageInner() {
             fetching={paging}
             role={role}
             visible={visible}
-            stats={stats}
             totalApprox={board?.totalApprox ?? 0}
             page={currentPage}
             size={size}
@@ -870,6 +880,8 @@ function ReferralsPageInner() {
             onConfirming={askConfirm}
             onReschedule={(ref) => void askReschedule(ref)}
             onClearFilters={resetAll}
+            referrerName={referrerLabel}
+            onMessageReferrer={canTriage ? messageReferrer : undefined}
           />
         </Card>
       )}

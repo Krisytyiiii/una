@@ -11,6 +11,8 @@ type Props = {
   mine: boolean;
   text: string;
   time: string;
+  /** Delivery state for my own messages (peer read receipts, 00100). */
+  status?: 'sent' | 'seen';
   /** First bubble in a same-sender run — adds breathing room above. */
   first?: boolean;
   /** Last bubble in a run — shows the timestamp and squares off the tail. */
@@ -24,7 +26,7 @@ type Props = {
  * (small gap, single timestamp, only the last bubble gets a tail) so a burst
  * of replies reads as one thought instead of a wall of cards.
  */
-export function ChatBubble({ mine, text, time, first = true, last = true, avatar }: Props) {
+export function ChatBubble({ mine, text, time, status, first = true, last = true, avatar }: Props) {
   const enter = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -72,10 +74,19 @@ export function ChatBubble({ mine, text, time, first = true, last = true, avatar
           >
             {text}
           </Text>
-          {last ? (
-            <Text style={[styles.time, mine ? styles.timeMine : styles.timeTheirs]}>
-              {time}
-            </Text>
+          {(last || mine) ? (
+            <View style={styles.meta}>
+              {last ? (
+                <Text style={[styles.time, mine ? styles.timeMine : styles.timeTheirs]}>
+                  {time}
+                </Text>
+              ) : null}
+              {mine ? (
+                <Text style={[styles.status, mine && styles.statusMine]}>
+                  {status === 'seen' ? 'Seen' : 'Sent'}
+                </Text>
+              ) : null}
+            </View>
           ) : null}
         </View>
       </Animated.View>
@@ -121,11 +132,22 @@ const styles = StyleSheet.create({
   },
   textMine: { color: colors.white },
   textTheirs: { color: colors.ink },
+  meta: {
+    marginTop: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: spacing.xs,
+  },
   time: {
     fontFamily: fontFamily.medium,
     fontSize: fontSize.xxs,
-    marginTop: spacing.xs,
   },
-  timeMine: { color: colors.white, opacity: 0.75, alignSelf: 'flex-end' },
-  timeTheirs: { color: colors.muted, alignSelf: 'flex-end' },
+  timeMine: { color: colors.white, opacity: 0.75 },
+  timeTheirs: { color: colors.muted },
+  status: {
+    fontFamily: fontFamily.medium,
+    fontSize: fontSize.xxs,
+  },
+  statusMine: { color: colors.white, opacity: 0.75 },
 });

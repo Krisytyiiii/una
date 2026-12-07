@@ -25,3 +25,17 @@ export const staffMessageSchema = z.object({
   body: z.string().trim().min(1, "Message cannot be empty").max(2000),
 });
 export type StaffMessageInput = z.infer<typeof staffMessageSchema>;
+
+/** "Talk to someone now" queue (00101). */
+export const chatRequestIdSchema = z.object({
+  requestId: z.string().uuid(),
+});
+export type ChatRequestIdInput = z.infer<typeof chatRequestIdSchema>;
+
+/** Post-chat rating for a closed "talk to someone now" conversation (00105). */
+export const chatFeedbackSchema = z.object({
+  threadId: z.string().uuid(),
+  rating: z.number().int().min(1, "Choose a rating").max(5),
+  comment: z.string().trim().max(1000).optional().nullable(),
+});
+export type ChatFeedbackInput = z.infer<typeof chatFeedbackSchema>;
