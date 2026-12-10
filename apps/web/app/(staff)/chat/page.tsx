@@ -31,6 +31,7 @@ import { initials } from "@/lib/format";
 import { logEvent } from "@/lib/log-event";
 import { patchBoard } from "@/lib/patch-board";
 import { useDeepLinkFocus } from "@/lib/hooks/use-deep-link-focus";
+import { useClearSectionBadge } from "@/lib/hooks/use-clear-section-badge";
 import {
   NOTIFICATIONS_BOARD_KEY,
   type NotificationsBoardData,
@@ -102,6 +103,8 @@ export default function ChatPage() {
   const contacts = board?.contacts ?? [];
   const students = board?.students ?? [];
   const loading = isLoading && !board;
+  // Opening Chat retires its unread notice badge, same as the other sections.
+  useClearSectionBadge("/chat", !loading && !!board);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeDm, setActiveDm] = useState<string | null>(null);
   // Realtime handlers read the open DM through a ref so subscribing doesn't

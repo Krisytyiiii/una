@@ -15,6 +15,10 @@ import {
   useSidebarCounts,
   type SidebarCounts,
 } from "@/lib/hooks/use-sidebar-counts";
+import {
+  unseenBadgeCount,
+  useSeenSectionBadges,
+} from "@/lib/hooks/use-seen-section-badges";
 import { useRealtime } from "./realtime-provider";
 import { useNotificationSound } from "./notification-sound";
 import { useRoutePending } from "./route-pending";
@@ -258,6 +262,36 @@ function ProfileMenu({ profile }: { profile: NavProfile }) {
         )
       : undefined;
 
+  // Same "already seen" baseline as the rail so a Manage page opened from this
+  // menu also drops its dot until new work arrives.
+  const { seen, markSeen } = useSeenSectionBadges(profile?.id ?? null);
+  const manageLinks = manage?.links;
+  const rawCounts = useMemo(() => {
+    const next = new Map<string, number>();
+    for (const link of manageLinks ?? []) {
+      next.set(link.href, pickCount(link.href, derivedCounts, counts));
+    }
+    return next;
+  }, [manageLinks, derivedCounts, counts]);
+  const activeHref = useMemo(() => {
+    const hrefs = (manageLinks ?? []).map((l) => l.href);
+    if (hrefs.includes(pathname)) return pathname;
+    return (
+      hrefs
+        .filter((href) => pathname.startsWith(`${href}/`))
+        .sort((a, b) => b.length - a.length)[0] ?? ""
+    );
+  }, [pathname, manageLinks]);
+  useEffect(() => {
+    if (!derivedCounts) return;
+    for (const [href, raw] of rawCounts) {
+      const acknowledged = seen[href] ?? 0;
+      if (href === activeHref || raw < acknowledged) {
+        markSeen(href, raw);
+      }
+    }
+  }, [activeHref, rawCounts, seen, derivedCounts, markSeen]);
+
   // Close the menu on navigation so it never lingers over the next page.
   useEffect(() => {
     setOpen(false);
@@ -345,7 +379,8 @@ function ProfileMenu({ profile }: { profile: NavProfile }) {
               <ul className="space-y-0.5">
                 {manage.links.map((l) => {
                   const Icon = LINK_ICONS[l.href] ?? Bell;
-                  const count = pickCount(l.href, derivedCounts, counts);
+                  const raw = rawCounts.get(l.href) ?? 0;
+                  const count = unseenBadgeCount(raw, seen, l.href);
                   const spoken = count
                     ? `${count} ${BADGE_LABEL[l.href] ?? "unread update"}${count === 1 ? "" : "s"}`
                     : null;

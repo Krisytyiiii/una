@@ -62,7 +62,7 @@ export function StaffShell({
           no per-shell subscription here. */}
       <div className="flex min-h-screen items-stretch">
         <Suspense fallback={<StaffSidebarSkeleton />}>
-          <StaffSidebar groups={resolved} role={role} />
+          <StaffSidebar groups={resolved} role={role} profileId={profile?.id} />
         </Suspense>
         <div className="flex min-w-0 flex-1 flex-col">
           <StaffNav title={title} profile={profile ?? null} onMenuClick={() => setMenuOpen(true)} />
@@ -119,7 +119,7 @@ export function StaffShell({
               </button>
             </div>
             <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-4">
-              <SidebarNavGroups groups={resolved} role={role} onNavigate={() => setMenuOpen(false)} />
+              <SidebarNavGroups groups={resolved} role={role} profileId={profile?.id} onNavigate={() => setMenuOpen(false)} />
             </div>
             <SidebarAttention role={role} onNavigate={() => setMenuOpen(false)} />
           </div>

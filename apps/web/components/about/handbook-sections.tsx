@@ -271,7 +271,7 @@ export function RulesSection({ isHead, isFaculty }: { isHead: boolean; isFaculty
       {
         icon: Bell,
         title: "Badges equal unread inbox",
-        body: "Visiting a page never clears them; marking the notification read does.",
+        body: "Opening a section retires its badge; new items bring it back.",
       },
       {
         icon: EyeOff,
@@ -317,7 +317,7 @@ export function RulesSection({ isHead, isFaculty }: { isHead: boolean; isFaculty
     {
       icon: Bell,
       title: "Badges equal unread inbox",
-      body: "Visiting a page never clears them; marking the notification read does.",
+      body: "Opening a section retires its badge; new items bring it back.",
     },
     {
       icon: Info,

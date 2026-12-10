@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen } from "lucide-react";
@@ -62,6 +62,10 @@ import {
   type StaffNavGroup,
 } from "./staff-nav";
 import { useSidebarCounts } from "@/lib/hooks/use-sidebar-counts";
+import {
+  unseenBadgeCount,
+  useSeenSectionBadges,
+} from "@/lib/hooks/use-seen-section-badges";
 import { BranchedMenu, type BranchedMenuItem } from "./branched-menu";
 import { LINK_ICONS } from "./nav-icons";
 import { useRoutePending } from "./route-pending";
@@ -77,15 +81,19 @@ export type SidebarProfile = NavProfile;
 export function SidebarNavGroups({
   groups,
   role,
+  profileId,
   onNavigate,
 }: {
   groups: StaffNavGroup[];
   role?: string | null;
+  /** Signed-in profile — keys the per-user "already seen" badge baseline. */
+  profileId?: string | null;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
   const counts = useNavCounts();
   const { data: derivedCounts } = useSidebarCounts();
+  const { seen, markSeen } = useSeenSectionBadges(profileId ?? null);
   // Counselors and the Guidance Head keep "Manage" in the profile dropdown
   // (StaffNav) instead of the rail, keeping the sidebar focused on daily queues.
   const visible = useMemo(() => {
@@ -305,13 +313,39 @@ export function SidebarNavGroups({
     );
   }, [pathname, visible]);
 
+  const rawCounts = useMemo(() => {
+    const next = new Map<string, number>();
+    for (const group of visible) {
+      for (const link of group.links) {
+        next.set(link.href, pickCount(link.href, derivedCounts, counts));
+      }
+    }
+    return next;
+  }, [visible, derivedCounts, counts]);
+
+  // Retire a section's badge once it has been viewed. While the section is
+  // open the baseline stays pinned to its current number so the badge can't
+  // flicker back; a count that drops below a stale baseline (someone else
+  // resolved the work, or a read-sync landed after navigation) pulls the
+  // baseline down too, so genuinely new work is still counted.
+  useEffect(() => {
+    if (!derivedCounts) return;
+    for (const [href, raw] of rawCounts) {
+      const acknowledged = seen[href] ?? 0;
+      if (href === activeHref || raw < acknowledged) {
+        markSeen(href, raw);
+      }
+    }
+  }, [activeHref, rawCounts, seen, derivedCounts, markSeen]);
+
   const items = useMemo<BranchedMenuItem[]>(
     () =>
       visible.map((group) => ({
         label: group.label,
         children: group.links.map((l) => {
           const Icon = LINK_ICONS[l.href] ?? BookOpen;
-          const count = pickCount(l.href, derivedCounts, counts);
+          const raw = rawCounts.get(l.href) ?? 0;
+          const count = unseenBadgeCount(raw, seen, l.href);
           const countLabel = BADGE_LABEL[l.href];
           // Heads also see the subset still waiting for any counselor. It is
           // a second, muted pill so it never hides the main queue number.
@@ -342,7 +376,7 @@ export function SidebarNavGroups({
           };
         }),
       })),
-    [visible, derivedCounts, counts]
+    [visible, rawCounts, seen, derivedCounts]
   );
 
   const defaultOpen = useMemo(() => visible.map((_, i) => i), [visible]);
@@ -394,9 +428,11 @@ export function SidebarNavGroups({
 export function StaffSidebar({
   groups,
   role,
+  profileId,
 }: {
   groups: StaffNavGroup[];
   role?: string | null;
+  profileId?: string | null;
 }) {
   return (
     <aside
@@ -416,7 +452,7 @@ export function StaffSidebar({
         </Link>
       </div>
       <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-4">
-        <SidebarNavGroups groups={groups} role={role} />
+        <SidebarNavGroups groups={groups} role={role} profileId={profileId} />
       </div>
       {/* Pinned above the rail footer: the next thing this role should act
           on, so the bottom of the sidebar isn't dead space. */}
